@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тест: микрофон и колонка</title>
+<style>
+/*
+VOICE: короткая техническая проверка перед вечеринкой, спокойно и по делу
+IDEA: пульт ведущего: одна большая кнопка «говорить» и журнал рядом
+COLOUR: ночной синий, праздничный малиновый акцент, зелёный для «в порядке»
+TYPE: системный шрифт iPhone, крупная кнопка
+LAYOUT: одна колонка, шаги сверху вниз
+*/
+:root{--bg:#0d1020;--card:#171b36;--ink:#f3f4fb;--mute:#a3a8cc;--accent:#ff3d6e;--accent2:#c4002f;--ok:#2fd27a;--line:#2a2f55}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0 auto;max-width:640px;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:22px 16px 64px}
+h1{font-size:28px;line-height:1.1;margin:0 0 8px}
+.lead{color:var(--mute);margin:0 0 20px}
+.step{background:var(--card);border-radius:18px;padding:16px;margin-bottom:14px}
+.step h2{font-size:18px;margin:0 0 8px;line-height:1.25}
+.step p{margin:0 0 10px;color:var(--mute);font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button,.btn{appearance:none;border:0;border-radius:12px;background:#2b3166;color:var(--ink);font:600 16px/1 inherit;padding:0 16px;min-height:46px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+button:disabled{opacity:.45}
+button:focus-visible,.btn:focus-within{outline:3px solid #8ea2ff;outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+#fileName{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+#talk{width:100%;height:150px;border-radius:26px;font-size:22px;line-height:1.25;background:var(--accent);padding:0 20px;text-align:center;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .15s,box-shadow .15s}
+#talk.rec{background:var(--accent2);transform:scale(.98);box-shadow:0 0 0 10px rgba(255,61,110,.25)}
+#talk.wait{background:#3b4170}
+@media (prefers-reduced-motion:reduce){#talk{transition:none}}
+.opts label{display:flex;gap:10px;align-items:flex-start;padding:8px 0;font-size:15px;color:var(--ink)}
+.opts input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--accent)}
+.stat{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:15px;margin-top:10px}
+.stat span:nth-child(odd){color:var(--mute)}
+.stat b{font-variant-numeric:tabular-nums;white-space:nowrap}
+ol.check{margin:0;padding-left:22px;font-size:15px}
+ol.check li{margin-bottom:6px}
+#log{font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#090b17;border:1px solid var(--line);border-radius:12px;padding:12px;min-height:90px;max-height:300px;overflow:auto;color:#cdd1ee;margin:10px 0}
+.small{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<h1>Проверка: микрофон + Bluetooth-колонка</h1>
+<p class="lead">Займёт 5 минут. Подключите колонку к iPhone до открытия страницы и включите звук погромче.</p>
+
+<section class="step">
+  <h2>1. Включите музыку</h2>
+  <p>Выберите любую песню из приложения «Файлы» (MP3 или M4A).</p>
+  <div class="row">
+    <label class="btn" for="file">Выбрать песню<input id="file" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav"></label>
+    <button id="play" disabled>▶ Играть</button>
+  </div>
+  <div id="fileName">Песня не выбрана</div>
+</section>
+
+<section class="step">
+  <h2>2. Удерживайте кнопку и говорите</h2>
+  <p>Как гость на вечеринке: нажать, сказать фразу 3–5 секунд, отпустить. Страница проиграет вашу запись вместо ответа ведущего, потом вернёт музыку.</p>
+  <button id="talk" disabled>Сначала включите музыку</button>
+  <div class="stat">
+    <span>Частота звука</span><b id="sr">—</b>
+    <span>Состояние звука</span><b id="st">—</b>
+    <span>Попыток</span><b id="tries">0</b>
+  </div>
+</section>
+
+<section class="step">
+  <h2>3. Слушайте колонку</h2>
+  <ol class="check">
+    <li>Когда вы нажимаете кнопку, музыка становится тише, но <b>не обрывается</b>.</li>
+    <li>Ваша запись звучит из колонки, а не из динамика телефона, и её можно разобрать.</li>
+    <li>После ответа музыка звучит <b>так же, как до нажатия</b>: не глухо, не «как по телефону» и не тише.</li>
+    <li>Повторите 4–5 раз подряд: всё должно оставаться так же.</li>
+  </ol>
+</section>
+
+<section class="step opts">
+  <h2>4. Если что-то пошло не так</h2>
+  <p>Включите вариант ниже и повторите шаг 2. Так мы узнаем, какой режим работает с вашей колонкой.</p>
+  <label><input type="checkbox" id="pauseMode"> Ставить музыку на паузу, а не приглушать</label>
+  <label><input type="checkbox" id="keepMic"> Не выключать микрофон между нажатиями</label>
+</section>
+
+<section class="step">
+  <h2>5. Отправьте результат</h2>
+  <p>Скопируйте журнал и пришлите его мне вместе с ответом, всё ли было в порядке со звуком (и какая у вас колонка).</p>
+  <div id="log"></div>
+  <div class="row">
+    <button id="copy">Скопировать журнал</button>
+    <span id="copied" class="small"></span>
+  </div>
+</section>
+
+<p class="small">Страница ничего никуда не отправляет: запись остаётся в телефоне и исчезает при закрытии.</p>
+
+<script>
+{
+  const $ = s => document.querySelector(s);
+  const logEl = $('#log'), talk = $('#talk'), playBtn = $('#play');
+  const t0 = performance.now();
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function log(msg) {
+    const s = ((performance.now() - t0) / 1000).toFixed(1);
+    logEl.textContent += '[' + s + ' с] ' + msg + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  let ctx = null, master = null, musicGain = null, music = null, musicSrc = null;
+  let micStream = null, recorder = null, chunks = [], recStart = 0;
+  let holding = false, busy = false, tries = 0, ourPause = false, objUrl = null;
+  const VOL = 0.9, DUCK = 0.15;
+
+  log('Устройство: ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''));
+  if (!window.isSecureContext) log('ВНИМАНИЕ: страница открыта не по https, микрофон работать не будет.');
+  if (!navigator.mediaDevices || !window.MediaRecorder) log('ВНИМАНИЕ: этот браузер не умеет записывать звук.');
+
+  function showState() {
+    if (!ctx) return;
+    $('#sr').textContent = ctx.sampleRate + ' Гц';
+    $('#st').textContent = ctx.state;
+  }
+
+  function ensureCtx() {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      master = ctx.createGain();
+      master.connect(ctx.destination);
+      musicGain = ctx.createGain();
+      musicGain.gain.value = VOL;
+      musicGain.connect(master);
+      ctx.onstatechange = () => { log('Звуковой движок: ' + ctx.state); showState(); };
+      log('Звуковой движок создан, частота ' + ctx.sampleRate + ' Гц');
+    }
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    showState();
+  }
+
+  function ramp(g, v, sec) {
+    const now = ctx.currentTime;
+    g.gain.cancelScheduledValues(now);
+    g.gain.setValueAtTime(g.gain.value, now);
+    g.gain.linearRampToValueAtTime(v, now + sec);
+  }
+
+  $('#file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (objUrl) URL.revokeObjectURL(objUrl);
+    objUrl = URL.createObjectURL(f);
+    $('#fileName').textContent = f.name;
+    if (!music) {
+      music = new Audio();
+      music.setAttribute('playsinline', '');
+      music.loop = true;
+      music.addEventListener('pause', () => { if (!ourPause) log('!! Музыку остановила система, а не страница'); });
+      music.addEventListener('stalled', () => log('!! Воспроизведение подвисло'));
+      music.addEventListener('error', () => log('!! Ошибка воспроизведения файла'));
+    }
+    music.src = objUrl;
+    playBtn.disabled = false;
+    log('Выбрана песня: ' + f.name + ' (' + Math.round(f.size / 1048576 * 10) / 10 + ' МБ)');
+  });
+
+  playBtn.addEventListener('click', async () => {
+    ensureCtx();
+    if (!musicSrc) { musicSrc = ctx.createMediaElementSource(music); musicSrc.connect(musicGain); }
+    try {
+      ourPause = false;
+      await music.play();
+      log('Музыка играет');
+      talk.disabled = false;
+      talk.textContent = 'Удерживайте и говорите';
+    } catch (err) { log('Не удалось включить музыку: ' + err.message); }
+  });
+
+  async function startTalk() {
+    if (busy || talk.disabled) return;
+    busy = true; holding = true; tries++;
+    $('#tries').textContent = tries;
+    ensureCtx();
+    talk.classList.add('rec');
+    talk.textContent = 'Говорите… отпустите, когда закончите';
+    const pauseMode = $('#pauseMode').checked;
+    log('— Попытка ' + tries + (pauseMode ? ' (режим паузы)' : ' (режим приглушения)'));
+    if (pauseMode) { ourPause = true; music.pause(); } else ramp(musicGain, VOL * DUCK, 0.4);
+    try {
+      if (!micStream) {
+        const t = performance.now();
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        const tr = micStream.getAudioTracks()[0];
+        log('Микрофон включён за ' + Math.round(performance.now() - t) + ' мс: ' + (tr && tr.label ? tr.label : 'без названия'));
+      }
+    } catch (err) {
+      log('!! Микрофон недоступен: ' + err.name + ' — ' + err.message);
+      finish();
+      return;
+    }
+    showState();
+    log('После включения микрофона частота ' + ctx.sampleRate + ' Гц');
+    const mime = ['audio/mp4', 'audio/webm', 'audio/aac'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+    recorder = new MediaRecorder(micStream, mime ? { mimeType: mime } : undefined);
+    chunks = [];
+    recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = onRecorded;
+    recorder.start();
+    recStart = performance.now();
+    if (!holding) stopTalk();
+  }
+
+  function stopTalk() {
+    holding = false;
+    if (recorder && recorder.state === 'recording') recorder.stop();
+  }
+
+  async function onRecorded() {
+    const dur = (performance.now() - recStart) / 1000;
+    const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/mp4' });
+    log('Записано ' + dur.toFixed(1) + ' с, ' + Math.round(blob.size / 1024) + ' КБ');
+    if (!$('#keepMic').checked && micStream) {
+      micStream.getTracks().forEach(t => t.stop());
+      micStream = null;
+      log('Микрофон выключен');
+    }
+    talk.classList.remove('rec');
+    talk.classList.add('wait');
+    talk.textContent = 'Ведущий «отвечает»…';
+    await sleep(500);
+    if (dur < 0.6) log('Запись слишком короткая: удерживайте кнопку, пока говорите');
+    else await playBlob(blob);
+    finish();
+  }
+
+  async function playBlob(blob) {
+    try {
+      const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(master);
+      await new Promise(r => { src.onended = r; src.start(); });
+      log('Запись проиграна через звуковой движок');
+    } catch (err) {
+      log('Звуковой движок не смог проиграть запись (' + err.message + '), пробую обычным плеером');
+      try {
+        const a = new Audio(URL.createObjectURL(blob));
+        a.setAttribute('playsinline', '');
+        await a.play();
+        await new Promise(r => { a.onended = r; a.onerror = r; });
+        log('Запись проиграна обычным плеером');
+      } catch (e2) { log('!! Запись не проигралась: ' + e2.message); }
+    }
+  }
+
+  async function finish() {
+    if ($('#pauseMode').checked || music.paused) {
+      try { ourPause = false; await music.play(); } catch (err) { log('!! Музыка не возобновилась: ' + err.message); }
+    }
+    ramp(musicGain, VOL, 1.2);
+    talk.classList.remove('rec', 'wait');
+    talk.textContent = 'Удерживайте и говорите';
+    busy = false;
+    showState();
+    log('Музыка вернулась. Частота ' + (ctx ? ctx.sampleRate : '—') + ' Гц, движок: ' + (ctx ? ctx.state : '—'));
+  }
+
+  talk.addEventListener('pointerdown', e => { e.preventDefault(); startTalk(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => talk.addEventListener(ev, () => { if (holding) stopTalk(); }));
+  talk.addEventListener('contextmenu', e => e.preventDefault());
+
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', () => log('Изменились звуковые устройства (возможно, переключилась колонка)'));
+  }
+  document.addEventListener('visibilitychange', () => log(document.hidden ? 'Страница ушла в фон' : 'Страница снова на экране'));
+
+  $('#copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(logEl.textContent); $('#copied').textContent = 'Скопировано'; }
+    catch (err) { $('#copied').textContent = 'Не вышло: выделите текст журнала вручную'; }
+  });
+}
+</script>
+</body>
+</html>
