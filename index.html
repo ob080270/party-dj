@@ -82,6 +82,7 @@ ol.check li{margin-bottom:6px}
   <p>Включите вариант ниже и повторите шаг 2. Так мы узнаем, какой режим работает с вашей колонкой.</p>
   <label><input type="checkbox" id="pauseMode"> Ставить музыку на паузу, а не приглушать</label>
   <label><input type="checkbox" id="keepMic"> Не выключать микрофон между нажатиями</label>
+  <label><input type="checkbox" id="phoneMic" checked> Всегда брать микрофон самого iPhone, а не колонки</label>
 </section>
 
 <section class="step">
@@ -190,7 +191,17 @@ ol.check li{margin-bottom:6px}
     try {
       if (!micStream) {
         const t = performance.now();
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        const audioC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+        if ($('#phoneMic').checked) {
+          try {
+            const devs = await navigator.mediaDevices.enumerateDevices();
+            const ins = devs.filter(d => d.kind === 'audioinput');
+            const own = ins.find(d => /iphone|ipad|встро|built/i.test(d.label));
+            log('Микрофоны: ' + (ins.map(d => d.label || 'без названия').join(', ') || 'список скрыт до первого разрешения'));
+            if (own && own.deviceId) audioC.deviceId = { exact: own.deviceId };
+          } catch (e) { log('Не удалось получить список микрофонов: ' + e.message); }
+        }
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: audioC });
         const tr = micStream.getAudioTracks()[0];
         log('Микрофон включён за ' + Math.round(performance.now() - t) + ' мс: ' + (tr && tr.label ? tr.label : 'без названия'));
       }
@@ -206,7 +217,7 @@ ol.check li{margin-bottom:6px}
     chunks = [];
     recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     recorder.onstop = onRecorded;
-    recorder.start();
+    recorder.start(250);
     recStart = performance.now();
     if (!holding) stopTalk();
   }
@@ -230,6 +241,7 @@ ol.check li{margin-bottom:6px}
     talk.textContent = 'Ведущий «отвечает»…';
     await sleep(500);
     if (dur < 0.6) log('Запись слишком короткая: удерживайте кнопку, пока говорите');
+    else if (!blob.size) log('!! Запись пустая: микрофон не передал звук');
     else await playBlob(blob);
     finish();
   }
