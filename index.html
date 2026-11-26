@@ -83,6 +83,7 @@ ol.check li{margin-bottom:6px}
   <label><input type="checkbox" id="pauseMode"> Ставить музыку на паузу, а не приглушать</label>
   <label><input type="checkbox" id="keepMic"> Не выключать микрофон между нажатиями</label>
   <label><input type="checkbox" id="phoneMic" checked> Всегда брать микрофон самого iPhone, а не колонки</label>
+  <label><input type="checkbox" id="rawMic" checked> Без «телефонной» обработки микрофона (эхо- и шумоподавления)</label>
 </section>
 
 <section class="step">
@@ -191,7 +192,9 @@ ol.check li{margin-bottom:6px}
     try {
       if (!micStream) {
         const t = performance.now();
-        const audioC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+        const raw = $('#rawMic').checked;
+        const audioC = { echoCancellation: !raw, noiseSuppression: !raw, autoGainControl: !raw };
+        log(raw ? 'Микрофон без обработки' : 'Микрофон с обработкой');
         if ($('#phoneMic').checked) {
           try {
             const devs = await navigator.mediaDevices.enumerateDevices();
