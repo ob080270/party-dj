@@ -57,8 +57,8 @@ ol.check li{margin-bottom:6px}
 </section>
 
 <section class="step">
-  <h2>2. Удерживайте кнопку и говорите</h2>
-  <p>Как гость на вечеринке: нажать, сказать фразу 3–5 секунд, отпустить. Страница проиграет вашу запись вместо ответа ведущего, потом вернёт музыку.</p>
+  <h2>2. Нажмите кнопку и говорите</h2>
+  <p>Как гость на вечеринке: нажать один раз, сказать фразу 3–5 секунд, нажать ещё раз (или подождать: через 8 секунд запись остановится сама). Страница проиграет вашу запись вместо ответа ведущего, потом вернёт музыку.</p>
   <button id="talk" disabled>Сначала включите музыку</button>
   <div class="stat">
     <span>Частота звука</span><b id="sr">—</b>
@@ -174,7 +174,7 @@ ol.check li{margin-bottom:6px}
       await music.play();
       log('Музыка играет');
       talk.disabled = false;
-      talk.textContent = 'Удерживайте и говорите';
+      talk.textContent = 'Нажмите и говорите';
     } catch (err) { log('Не удалось включить музыку: ' + err.message); }
   });
 
@@ -184,7 +184,7 @@ ol.check li{margin-bottom:6px}
     $('#tries').textContent = tries;
     ensureCtx();
     talk.classList.add('rec');
-    talk.textContent = 'Говорите… отпустите, когда закончите';
+    talk.textContent = 'Говорите… нажмите ещё раз, когда закончите';
     const pauseMode = $('#pauseMode').checked;
     log('— Попытка ' + tries + (pauseMode ? ' (режим паузы)' : ' (режим приглушения)'));
     if (pauseMode) { ourPause = true; music.pause(); } else ramp(musicGain, VOL * DUCK, 0.4);
@@ -220,6 +220,7 @@ ol.check li{margin-bottom:6px}
     recorder.start(250);
     recStart = performance.now();
     if (!holding) stopTalk();
+    else setTimeout(() => { if (holding) { log('Запись остановлена через 8 с'); stopTalk(); } }, 8000);
   }
 
   function stopTalk() {
@@ -272,14 +273,13 @@ ol.check li{margin-bottom:6px}
     }
     ramp(musicGain, VOL, 1.2);
     talk.classList.remove('rec', 'wait');
-    talk.textContent = 'Удерживайте и говорите';
+    talk.textContent = 'Нажмите и говорите';
     busy = false;
     showState();
     log('Музыка вернулась. Частота ' + (ctx ? ctx.sampleRate : '—') + ' Гц, движок: ' + (ctx ? ctx.state : '—'));
   }
 
-  talk.addEventListener('pointerdown', e => { e.preventDefault(); startTalk(); });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => talk.addEventListener(ev, () => { if (holding) stopTalk(); }));
+  talk.addEventListener('click', () => { if (holding) stopTalk(); else if (!busy) startTalk(); });
   talk.addEventListener('contextmenu', e => e.preventDefault());
 
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
