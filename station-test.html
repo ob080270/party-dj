@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>AI-DJ · аудиостанция · тест v5</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
+          --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         padding:12px 12px 40px; }
+  header h1 { margin:4px 0 0; font-size:22px; }
+  header .sub { color:var(--muted); font-size:13px; margin-bottom:12px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px;
+            padding:14px; margin-bottom:12px; }
+  h2 { font-size:15px; margin:0 0 10px; color:var(--muted); font-weight:600; }
+  .btn { display:block; position:relative; width:100%; border:0; border-radius:12px;
+         padding:14px; margin:8px 0; font-size:17px; font-weight:600; text-align:center;
+         background:#2b313d; color:var(--text); touch-action:manipulation; overflow:hidden; }
+  .btn.primary { background:var(--accent); color:#1a1200; }
+  .btn.big { padding:18px 14px; font-size:19px; }
+  .btn.warn { background:var(--warn); color:#2a2000; }
+  .btn:disabled { opacity:.4; }
+  .file input { position:absolute; top:0; left:0; width:100%; height:100%; opacity:0; }
+  .muted { color:var(--muted); font-size:14px; }
+  .note { font-size:13px; color:var(--warn); margin-top:6px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:10px 0; }
+  .row input[type=range] { flex:1; }
+  select { font-size:16px; padding:6px; border-radius:8px; background:#2b313d; color:var(--text); border:0; }
+  .now .label { color:var(--muted); font-size:13px; }
+  #title { font-size:18px; font-weight:600; margin:2px 0 8px; word-break:break-word; }
+  .bar { height:6px; background:#2b313d; border-radius:3px; overflow:hidden; }
+  #prog { height:100%; width:0; background:var(--accent); }
+  .times { display:flex; justify-content:space-between; font-size:13px; color:var(--muted); margin:4px 0 8px; }
+  .stats { font-size:14px; color:var(--muted); }
+  .stats b { color:var(--text); font-weight:600; }
+  #log { white-space:pre-wrap; font:12px/1.45 ui-monospace, Menlo, monospace; color:#c9cfdb;
+         max-height:300px; overflow:auto; margin:8px 0 0; }
+  .small-btns { display:flex; gap:8px; }
+  .small-btns .btn { padding:10px; font-size:15px; margin:0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Аудиостанция</h1>
+  <div class="sub">AI-DJ · тест v5 · только локально на этом телефоне</div>
+</header>
+
+<section id="setup">
+  <h2>Подготовка</h2>
+  <label class="btn file">🎵 Выбрать музыку
+    <input id="music" type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.aac">
+  </label>
+  <div id="musicInfo" class="muted">Файлы не выбраны</div>
+
+  <label class="btn file">🎙 Файл голоса (необязательно)
+    <input id="voice" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac">
+  </label>
+  <div id="voiceInfo" class="muted">Без файла вместо голоса прозвучит тестовый сигнал</div>
+
+  <div class="row">
+    <span>Движок</span>
+    <select id="engine">
+      <option value="stream">Поток (основной)</option>
+      <option value="decode">Распаковка в память</option>
+    </select>
+  </div>
+
+  <button id="start" class="btn big primary" disabled>▶ Старт</button>
+  <div class="note">Переключатель «Звонок/Бесшумно» сбоку телефона — в режим звонка (оранжевой полоски не видно), иначе звук может пропасть.</div>
+</section>
+
+<section id="player" hidden>
+  <div class="now">
+    <div class="label">Сейчас играет</div>
+    <div id="title">—</div>
+    <div class="bar"><div id="prog"></div></div>
+    <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+    <div class="label">Далее: <span id="nextTitle">—</span></div>
+  </div>
+  <button id="next" class="btn big">⏭ Следующий трек</button>
+  <button id="duck" class="btn big">🎙 Голос поверх музыки</button>
+  <button id="resume" class="btn big warn" hidden>⚠ Звук прервался — нажмите, чтобы возобновить</button>
+  <div id="stats" class="stats"></div>
+</section>
+
+<section>
+  <h2>Настройки</h2>
+  <div class="row"><span>Плавный переход</span><input id="xfade" type="range" min="2" max="12" step="1" value="6"><span id="xfadeVal">6 с</span></div>
+  <div class="row"><span>Музыка под голосом</span><input id="duckLvl" type="range" min="0" max="60" step="5" value="25"><span id="duckVal">25%</span></div>
+</section>
+
+<section>
+  <h2>Журнал</h2>
+  <div class="small-btns">
+    <button id="copy" class="btn">Скопировать журнал</button>
+    <button id="clear" class="btn">Очистить</button>
+  </div>
+  <pre id="log"></pre>
+</section>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------- журнал ----------
+  var logLines = [];
+  var stats = { tracks: 0, errors: 0, started: 0 };
+  function ts() { return new Date().toTimeString().slice(0, 8); }
+  function log(msg, level) {
+    var mark = level === 'err' ? '✖ ' : level === 'warn' ? '⚠ ' : '';
+    logLines.push(ts() + ' ' + mark + msg);
+    if (logLines.length > 600) logLines.shift();
+    if (level === 'err') stats.errors++;
+    $('log').textContent = logLines.slice().reverse().join('\n');
+  }
+  function fmt(s) {
+    if (!isFinite(s) || s < 0) return '0:00';
+    s = Math.floor(s);
+    return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+
+  // ---------- состояние ----------
+  var musicFiles = [], voiceFile = null, voiceBuffer = null, curVoice = null;
+  var ctx, master, musicBus, voiceBus, decks = [], mode = 'stream';
+  var cur = 0, idx = 0, busy = false, running = false, skipCount = 0;
+  var settings = { xfade: 6, duck: 0.25 };
+  var silentUrlCache = null;
+
+  // ---------- выбор файлов ----------
+  $('music').addEventListener('change', function (e) {
+    musicFiles = Array.prototype.slice.call(e.target.files || []);
+    var mb = musicFiles.reduce(function (s, f) { return s + f.size; }, 0) / 1048576;
+    $('musicInfo').textContent = musicFiles.length
+      ? musicFiles.length + ' файл(ов), ' + mb.toFixed(1) + ' МБ' : 'Файлы не выбраны';
+    $('start').disabled = !musicFiles.length || running;
+    log('Выбрано музыки: ' + musicFiles.length + ' (' + mb.toFixed(1) + ' МБ)');
+    musicFiles.forEach(function (f, i) {
+      log('  ' + (i + 1) + '. ' + f.name + ' · ' + (f.size / 1048576).toFixed(1) + ' МБ · ' + (f.type || 'тип не указан'));
+    });
+    if (running) { idx = -1; log('Новый список начнётся со следующего перехода'); updateTitles(); }
+  });
+  $('voice').addEventListener('change', function (e) {
+    voiceFile = (e.target.files && e.target.files[0]) || null;
+    voiceBuffer = null;
+    $('voiceInfo').textContent = voiceFile ? voiceFile.name : 'Без файла вместо голоса прозвучит тестовый сигнал';
+    log('Файл голоса: ' + (voiceFile ? voiceFile.name : 'нет'));
+  });
+
+  // ---------- настройки ----------
+  $('xfade').addEventListener('input', function (e) {
+    settings.xfade = +e.target.value; $('xfadeVal').textContent = settings.xfade + ' с';
+  });
+  $('xfade').addEventListener('change', function () { log('Плавный переход: ' + settings.xfade + ' с'); });
+  $('duckLvl').addEventListener('input', function (e) {
+    settings.duck = e.target.value / 100; $('duckVal').textContent = e.target.value + '%';
+  });
+  $('duckLvl').addEventListener('change', function () { log('Музыка под голосом: ' + Math.round(settings.duck * 100) + '%'); });
+
+  // ---------- вспомогательное аудио ----------
+  function silentUrl() {
+    if (silentUrlCache) return silentUrlCache;
+    var sr = 8000, n = 800, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    function str(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+    silentUrlCache = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    return silentUrlCache;
+  }
+  function toneBuffer() {
+    var sr = ctx.sampleRate, len = Math.floor(sr * 3), b = ctx.createBuffer(1, len, sr), d = b.getChannelData(0);
+    for (var i = 0; i < len; i++) {
+      var t = i / sr, ph = t % 0.5, k = Math.floor(t / 0.5), f = k % 2 ? 660 : 440;
+      var env = ph < 0.35 ? Math.min(1, ph * 50, (0.35 - ph) * 50) : 0;
+      d[i] = 0.3 * env * Math.sin(2 * Math.PI * f * t);
+    }
+    return b;
+  }
+  function decodeFile(file) {
+    return file.arrayBuffer().then(function (ab) {
+      return new Promise(function (res, rej) {
+        ctx.decodeAudioData(ab, res, function (e) { rej(new Error('не удалось распаковать: ' + ((e && e.message) || e))); });
+      });
+    });
+  }
+  function fadeIn(g, dur) { fadeCurve(g, dur, true); }
+  function fadeOut(g, dur) { fadeCurve(g, dur, false); }
+  function fadeCurve(g, dur, up) {
+    var p = g.gain, t = ctx.currentTime + 0.02, N = 64, c = new Float32Array(N);
+    for (var i = 0; i < N; i++) {
+      var x = i / (N - 1);
+      c[i] = up ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
+    }
+    p.cancelScheduledValues(0);
+    p.setValueCurveAtTime(c, t, dur);
+  }
+
+  // ---------- деки ----------
+  function makeStreamDeck(n) {
+    var el = new Audio();
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    var src = ctx.createMediaElementSource(el);
+    var g = ctx.createGain(); g.gain.value = 0;
+    src.connect(g); g.connect(musicBus);
+    var d = { name: 'Дека ' + 'AB'[n], gain: g, el: el, url: null, active: false, stopping: false };
+    d.load = function (file) {
+      d.stopping = false;
+      if (d.url) URL.revokeObjectURL(d.url);
+      d.url = URL.createObjectURL(file);
+      el.src = d.url;
+      el.load();
+      return new Promise(function (res, rej) {
+        var to = setTimeout(function () { clean(); rej(new Error('файл не открылся за 15 с')); }, 15000);
+        function ok() { clean(); res(); }
+        function bad() { clean(); rej(new Error('ошибка чтения файла (код ' + (el.error && el.error.code) + ')')); }
+        function clean() { clearTimeout(to); el.removeEventListener('loadedmetadata', ok); el.removeEventListener('error', bad); }
+        el.addEventListener('loadedmetadata', ok);
+        el.addEventListener('error', bad);
+      });
+    };
+    d.start = function () {
+      d.active = true;
+      var p = el.play();
+      return p && p.then ? p : Promise.resolve();
+    };
+    d.stop = function () { d.active = false; d.stopping = true; el.pause(); };
+    d.time = function () { return el.currentTime || 0; };
+    d.dur = function () { return el.duration; };
+    d.ended = function () { return el.ended; };
+    d.isPaused = function () { return el.paused; };
+    d.unlock = function () {
+      el.src = silentUrl();
+      var p = el.play();
+      if (p && p.then) p.then(function () { el.pause(); }).catch(function (e) { log(d.name + ': разблокировка не удалась — ' + e.message, 'warn'); });
+    };
+    el.addEventListener('pause', function () {
+      if (d.active && !d.stopping && !el.ended) { log(d.name + ': система остановила воспроизведение', 'warn'); showResume(); }
+    });
+    el.addEventListener('stalled', function () { if (d.active) log(d.name + ': чтение файла приостановлено (stalled)', 'warn'); });
+    el.addEventListener('waiting', function () { if (d.active) log(d.name + ': ожидание данных (waiting)', 'warn'); });
+    return d;
+  }
+
+  function makeBufferDeck(n) {
+    var g = ctx.createGain(); g.gain.value = 0; g.connect(musicBus);
+    var d = { name: 'Дека ' + 'AB'[n], gain: g, buf: null, node: null, t0: 0, active: false, done: false };
+    d.load = function (file) {
+      d.buf = null;
+      var t = performance.now();
+      return decodeFile(file).then(function (b) {
+        d.buf = b;
+        log(d.name + ': распаковано за ' + Math.round(performance.now() - t) + ' мс, в памяти ≈ ' +
+            (b.length * b.numberOfChannels * 4 / 1048576).toFixed(0) + ' МБ');
+      });
+    };
+    d.start = function () {
+      var s = ctx.createBufferSource();
+      s.buffer = d.buf; s.connect(g);
+      d.done = false;
+      s.onended = function () { if (d.node === s) d.done = true; };
+      s.start();
+      d.node = s; d.t0 = ctx.currentTime; d.active = true;
+      return Promise.resolve();
+    };
+    d.stop = function () {
+      d.active = false;
+      if (d.node) { try { d.node.stop(); } catch (e) {} d.node.disconnect(); d.node = null; }
+      d.buf = null;
+    };
+    d.time = function () { return d.node ? ctx.currentTime - d.t0 : 0; };
+    d.dur = function () { return d.buf ? d.buf.duration : NaN; };
+    d.ended = function () { return d.done; };
+    d.isPaused = function () { return false; };
+    d.unlock = function () {};
+    return d;
+  }
+
+  // ---------- старт ----------
+  $('start').addEventListener('click', function () {
+    if (running || !musicFiles.length) return;
+    running = true;
+    mode = $('engine').value;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    var comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -6; comp.knee.value = 6; comp.ratio.value = 12;
+    comp.attack.value = 0.003; comp.release.value = 0.25;
+    master = ctx.createGain(); master.gain.value = 1;
+    musicBus = ctx.createGain(); musicBus.gain.value = 1;
+    voiceBus = ctx.createGain(); voiceBus.gain.value = 1;
+    musicBus.connect(comp); voiceBus.connect(comp); comp.connect(master); master.connect(ctx.destination);
+
+    decks = mode === 'stream' ? [makeStreamDeck(0), makeStreamDeck(1)] : [makeBufferDeck(0), makeBufferDeck(1)];
+    decks[1].unlock();
+    ctx.onstatechange = function () {
+      log('Звуковой движок: ' + ctx.state, ctx.state === 'running' ? '' : 'warn');
+      if (ctx.state !== 'running' && Date.now() - stats.started > 2000) showResume();
+    };
+    ctx.resume();
+    stats.started = Date.now();
+    log('Старт. Движок: ' + (mode === 'stream' ? 'поток' : 'распаковка в память') + ', частота ' + ctx.sampleRate + ' Гц');
+
+    $('engine').disabled = true;
+    $('start').disabled = true;
+    $('player').hidden = false;
+
+    // первый трек — play() вызывается прямо в нажатии
+    var d = decks[0], f = musicFiles[0];
+    cur = 0; idx = 0; busy = true;
+    var loadP = d.load(f);
+    var playP = mode === 'stream' ? d.start() : loadP.then(function () { return d.start(); });
+    Promise.all([loadP, playP]).then(function () {
+      fadeIn(d.gain, 1.5);
+      stats.tracks++; busy = false; updateTitles();
+      log('▶ «' + f.name + '» (' + fmt(d.dur()) + ')');
+    }).catch(function (e) {
+      busy = false;
+      log('Не удалось начать: ' + e.message, 'err');
+      showResume();
+    });
+  });
+
+  // ---------- переходы ----------
+  function crossfadeTo(next, reason) {
+    if (busy) { log('Переход уже идёт — команда пропущена'); return; }
+    if (!musicFiles.length) return;
+    var n = musicFiles.length;
+    next = ((next % n) + n) % n;
+    if (next === 0 && idx === n - 1 && n > 1) log('Список закончился — начинаю сначала');
+    busy = true;
+    var from = decks[cur], to = decks[1 - cur], f = musicFiles[next], X = settings.xfade, t = performance.now();
+    log('→ ' + reason + ': «' + f.name + '»');
+    to.load(f).then(function () {
+      var ms = Math.round(performance.now() - t);
+      if (ms > 300) log('Подготовка трека заняла ' + ms + ' мс', ms > 2000 ? 'warn' : '');
+      to.gain.gain.cancelScheduledValues(0);
+      to.gain.gain.setValueAtTime(0, ctx.currentTime);
+      return to.start();
+    }).then(function () {
+      var fromActive = from.active;
+      fadeIn(to.gain, X);
+      if (fromActive) fadeOut(from.gain, X);
+      cur = 1 - cur; idx = next; stats.tracks++; skipCount = 0;
+      updateTitles();
+      log('▶ «' + f.name + '» (' + fmt(to.dur()) + ')');
+      setTimeout(function () { from.stop(); busy = false; }, X * 1000 + 300);
+    }).catch(function (e) {
+      to.stop(); busy = false;
+      if (e && e.name === 'NotAllowedError') {
+        log('Система не разрешила начать трек без нажатия', 'err');
+        showResume();
+        return;
+      }
+      log('Трек «' + f.name + '» пропущен: ' + (e && e.message), 'err');
+      skipCount++;
+      if (skipCount < n) crossfadeTo(next + 1, 'следующий после ошибки');
+      else log('Ни один файл не воспроизводится', 'err');
+    });
+  }
+  $('next').addEventListener('click', function () { if (running) crossfadeTo(idx + 1, 'кнопка «Следующий трек»'); });
+
+  // ---------- голос поверх музыки ----------
+  function getVoiceBuffer() {
+    if (voiceBuffer) return Promise.resolve(voiceBuffer);
+    if (!voiceFile) { voiceBuffer = toneBuffer(); return Promise.resolve(voiceBuffer); }
+    var t = performance.now();
+    return decodeFile(voiceFile).then(function (b) {
+      log('Голос распакован за ' + Math.round(performance.now() - t) + ' мс');
+      voiceBuffer = b; return b;
+    });
+  }
+  $('duck').addEventListener('click', function () {
+    if (!running) return;
+    if (curVoice) { log('Голос остановлен вручную'); try { curVoice.stop(); } catch (e) {} return; }
+    curVoice = 'loading';
+    getVoiceBuffer().then(function (buf) {
+      var t = ctx.currentTime, p = musicBus.gain;
+      p.cancelScheduledValues(0); p.setValueAtTime(1, t); p.linearRampToValueAtTime(settings.duck, t + 0.4);
+      var s = ctx.createBufferSource();
+      s.buffer = buf; s.connect(voiceBus);
+      s.onended = function () {
+        var t2 = ctx.currentTime;
+        p.cancelScheduledValues(0); p.setValueAtTime(settings.duck, t2); p.linearRampToValueAtTime(1, t2 + 0.8);
+        curVoice = null;
+        $('duck').textContent = '🎙 Голос поверх музыки';
+        log('Голос закончился, громкость музыки восстановлена');
+      };
+      s.start(t + 0.45);
+      curVoice = s;
+      $('duck').textContent = '⏹ Остановить голос';
+      log('Голос: музыка приглушена до ' + Math.round(settings.duck * 100) + '%, реплика ' + buf.duration.toFixed(1) + ' с');
+    }).catch(function (e) { curVoice = null; log('Голос: ' + e.message, 'err'); });
+  });
+
+  // ---------- восстановление ----------
+  function showResume() { $('resume').hidden = false; }
+  $('resume').addEventListener('click', function () {
+    $('resume').hidden = true;
+    ctx.resume().then(function () { log('Звуковой движок после нажатия: ' + ctx.state); });
+    var d = decks[cur];
+    if (d.active && d.isPaused()) {
+      d.start().then(function () { log('Воспроизведение возобновлено'); })
+        .catch(function (e) { log('Не удалось возобновить: ' + e.message, 'err'); showResume(); });
+    } else if (!d.active) {
+      crossfadeTo(idx + 1, 'возобновление');
+    }
+  });
+
+  // ---------- наблюдение ----------
+  function updateTitles() {
+    var n = musicFiles.length;
+    $('title').textContent = musicFiles[idx] ? musicFiles[idx].name : '—';
+    $('nextTitle').textContent = n ? musicFiles[(idx + 1 + n) % n].name : '—';
+  }
+  setInterval(function () {
+    if (!running || !decks.length) return;
+    var d = decks[cur], pos = d.time(), dur = d.dur();
+    $('pos').textContent = fmt(pos);
+    $('dur').textContent = fmt(dur);
+    $('prog').style.width = (isFinite(dur) && dur > 0 ? Math.min(100, pos / dur * 100) : 0) + '%';
+    var up = Math.floor((Date.now() - stats.started) / 1000);
+    $('stats').innerHTML = 'Звук: <b>' + ctx.state + '</b> · В эфире: <b>' + fmt(up) +
+      '</b> · Треков: <b>' + stats.tracks + '</b> · Ошибок: <b>' + stats.errors + '</b>';
+    if (busy || !d.active) return;
+    if (d.ended()) { log('Трек закончился раньше перехода', 'warn'); crossfadeTo(idx + 1, 'автопереход'); }
+    else if (isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= settings.xfade + 0.3) crossfadeTo(idx + 1, 'автопереход');
+  }, 250);
+
+  document.addEventListener('visibilitychange', function () {
+    log(document.hidden ? 'Страница ушла в фон' : 'Страница снова на экране', document.hidden ? 'warn' : '');
+  });
+  window.addEventListener('online', function () { log('Сеть: появилась'); });
+  window.addEventListener('offline', function () { log('Сеть: пропала', 'warn'); });
+
+  // ---------- журнал: копирование ----------
+  function statsText() {
+    return 'В эфире: ' + (stats.started ? fmt((Date.now() - stats.started) / 1000) : '—') +
+      ', треков: ' + stats.tracks + ', ошибок: ' + stats.errors +
+      ', переход ' + settings.xfade + ' с, музыка под голосом ' + Math.round(settings.duck * 100) + '%';
+  }
+  $('copy').addEventListener('click', function () {
+    var text = 'AI-DJ тест v5\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); log('Журнал скопирован'); } catch (e) { log('Скопировать не удалось', 'warn'); }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { log('Журнал скопирован'); }, fallback);
+    } else fallback();
+  });
+  $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; });
+
+  log('Страница загружена · ' + navigator.userAgent);
+})();
+</script>
+</body>
+</html>
