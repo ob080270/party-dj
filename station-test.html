@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция · тест v5.1</title>
+<title>AI-DJ · аудиостанция · тест v5.3</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -50,7 +50,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · тест v5.1 · только локально на этом телефоне</div>
+  <div class="sub">AI-DJ · тест v5.3 · только локально на этом телефоне</div>
 </header>
 
 <section id="setup">
@@ -99,7 +99,17 @@
   <h2>Настройки</h2>
   <div class="row"><span>Плавный переход</span><input id="xfade" type="range" min="2" max="12" step="1" value="6"><span id="xfadeVal">6 с</span></div>
   <div class="row"><span>Музыка под голосом</span><input id="duckLvl" type="range" min="0" max="60" step="5" value="25"><span id="duckVal">25%</span></div>
-  <div class="row"><span>Ограничитель громкости</span><input id="limiter" type="checkbox"></div>
+  <div class="row"><span>Громкость голоса</span><input id="voiceVol" type="range" min="0" max="12" step="1" value="4"><span id="voiceVolVal">+4 дБ</span></div>
+  <div class="row">
+    <span>Звук голоса</span>
+    <select id="voiceFx">
+      <option value="none">Как есть</option>
+      <option value="close">Ближе (тембр + компрессор)</option>
+      <option value="hall" selected>Ближе + зал</option>
+      <option value="wide">Ближе + зал + ширина</option>
+    </select>
+  </div>
+  <div class="row"><span>Ограничитель громкости</span><input id="limiter" type="checkbox" checked></div>
   <div class="muted">«Щелчок!» — нажмите в момент, когда услышали щелчок или подклинивание: журнал запишет, что происходило.</div>
 </section>
 
@@ -145,7 +155,9 @@
   var musicFiles = [], voiceFile = null, voiceBuffer = null, curVoice = null;
   var ctx, mix, master, limiterNode, musicBus, voiceBus, decks = [], mode = 'stream';
   var cur = 0, idx = 0, busy = false, running = false, stopped = false, skipCount = 0;
-  var settings = { xfade: 6, duck: 0.25, limiter: false };
+  var settings = { xfade: 6, duck: 0.25, limiter: true, voiceDb: 4, voiceFx: 'hall' };
+  var voiceIn, vfx = {};
+  var FX_NAMES = { none: 'как есть', close: 'ближе', hall: 'ближе + зал', wide: 'ближе + зал + ширина' };
   var silentUrlCache = null, stopTimer = null, resumeTimer = null, resumeTries = 0;
 
   // ---------- выбор файлов ----------
@@ -159,7 +171,7 @@
     musicFiles.forEach(function (f, i) {
       log('  ' + (i + 1) + '. ' + f.name + ' · ' + (f.size / 1048576).toFixed(1) + ' МБ · ' + (f.type || 'тип не указан'));
     });
-    if (running) { idx = -1; log('Новый список начнётся со следующего перехода'); updateTitles(); }
+    if (running) { idx = -1; log('Новый список выбран — нажмите «Играть»'); updateTitles(); }
   });
   $('voice').addEventListener('change', function (e) {
     voiceFile = (e.target.files && e.target.files[0]) || null;
@@ -182,6 +194,64 @@
     applyLimiter();
     log('Ограничитель громкости: ' + (settings.limiter ? 'вкл' : 'выкл'));
   });
+  $('voiceVol').addEventListener('input', function (e) {
+    settings.voiceDb = +e.target.value; $('voiceVolVal').textContent = '+' + settings.voiceDb + ' дБ';
+    applyVoice();
+  });
+  $('voiceVol').addEventListener('change', function () { log('Громкость голоса: +' + settings.voiceDb + ' дБ'); });
+  $('voiceFx').addEventListener('change', function (e) {
+    settings.voiceFx = e.target.value;
+    applyVoice();
+    log('Звук голоса: ' + FX_NAMES[settings.voiceFx]);
+  });
+  function dbToGain(db) { return Math.pow(10, db / 20); }
+  function makeImpulse(seconds) {
+    var sr = ctx.sampleRate, len = Math.floor(sr * seconds), b = ctx.createBuffer(2, len, sr);
+    for (var ch = 0; ch < 2; ch++) {
+      var d = b.getChannelData(ch);
+      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    }
+    return b;
+  }
+  // голосовая цепочка: источник → voiceIn → (как есть | тембр+компрессор [+ зал] [+ ширина]) → voiceBus
+  function buildVoiceChain() {
+    voiceIn = ctx.createGain();
+    vfx.dry = ctx.createGain();
+    vfx.hp = ctx.createBiquadFilter(); vfx.hp.type = 'highpass'; vfx.hp.frequency.value = 90;
+    vfx.warm = ctx.createBiquadFilter(); vfx.warm.type = 'peaking'; vfx.warm.frequency.value = 220; vfx.warm.Q.value = 0.9; vfx.warm.gain.value = 2;
+    vfx.pres = ctx.createBiquadFilter(); vfx.pres.type = 'peaking'; vfx.pres.frequency.value = 3200; vfx.pres.Q.value = 0.8; vfx.pres.gain.value = 4;
+    vfx.comp = ctx.createDynamicsCompressor();
+    vfx.comp.threshold.value = -22; vfx.comp.knee.value = 8; vfx.comp.ratio.value = 3;
+    vfx.comp.attack.value = 0.005; vfx.comp.release.value = 0.15;
+    vfx.makeup = ctx.createGain(); vfx.makeup.gain.value = dbToGain(5);
+    vfx.proc = ctx.createGain();
+    vfx.revSend = ctx.createGain();
+    vfx.conv = ctx.createConvolver(); vfx.conv.buffer = makeImpulse(1.1);
+    vfx.revLp = ctx.createBiquadFilter(); vfx.revLp.type = 'lowpass'; vfx.revLp.frequency.value = 6000;
+    vfx.dL = ctx.createDelay(0.05); vfx.dL.delayTime.value = 0.011;
+    vfx.dR = ctx.createDelay(0.05); vfx.dR.delayTime.value = 0.017;
+    vfx.merge = ctx.createChannelMerger(2);
+    vfx.width = ctx.createGain();
+
+    voiceIn.connect(vfx.dry); vfx.dry.connect(voiceBus);
+    voiceIn.connect(vfx.hp); vfx.hp.connect(vfx.warm); vfx.warm.connect(vfx.pres); vfx.pres.connect(vfx.comp);
+    vfx.comp.connect(vfx.makeup);
+    vfx.makeup.connect(vfx.proc); vfx.proc.connect(voiceBus);
+    vfx.makeup.connect(vfx.revSend); vfx.revSend.connect(vfx.conv); vfx.conv.connect(vfx.revLp); vfx.revLp.connect(voiceBus);
+    vfx.makeup.connect(vfx.dL); vfx.makeup.connect(vfx.dR);
+    vfx.dL.connect(vfx.merge, 0, 0); vfx.dR.connect(vfx.merge, 0, 1);
+    vfx.merge.connect(vfx.width); vfx.width.connect(voiceBus);
+    applyVoice();
+  }
+  function applyVoice() {
+    if (!ctx || !voiceIn) return;
+    var m = settings.voiceFx;
+    vfx.dry.gain.value = m === 'none' ? 1 : 0;
+    vfx.proc.gain.value = m === 'none' ? 0 : 1;
+    vfx.revSend.gain.value = (m === 'hall' || m === 'wide') ? 0.16 : 0;
+    vfx.width.gain.value = m === 'wide' ? 0.3 : 0;
+    voiceBus.gain.value = dbToGain(settings.voiceDb);
+  }
   function applyLimiter() {
     if (!ctx) return;
     mix.disconnect();
@@ -238,7 +308,7 @@
     src.connect(g); g.connect(musicBus);
     var d = { name: 'Дека ' + 'AB'[n], gain: g, el: el, url: null, active: false, stopping: false, startedAt: 0 };
     d.load = function (file) {
-      d.stopping = false;
+      d.stopping = false; d.fileName = file.name;
       if (d.url) URL.revokeObjectURL(d.url);
       d.url = URL.createObjectURL(file);
       el.src = d.url;
@@ -283,7 +353,7 @@
     var g = ctx.createGain(); g.gain.value = 0; g.connect(musicBus);
     var d = { name: 'Дека ' + 'AB'[n], gain: g, buf: null, node: null, t0: 0, active: false, done: false, startedAt: 0 };
     d.load = function (file) {
-      d.buf = null;
+      d.buf = null; d.fileName = file.name;
       var t = performance.now();
       return decodeFile(file).then(function (b) {
         d.buf = b;
@@ -330,6 +400,7 @@
     musicBus.connect(mix); voiceBus.connect(mix);
     limiterNode.connect(master); master.connect(ctx.destination);
     applyLimiter();
+    buildVoiceChain();
 
     decks = mode === 'stream' ? [makeStreamDeck(0), makeStreamDeck(1)] : [makeBufferDeck(0), makeBufferDeck(1)];
     decks[1].unlock();
@@ -344,19 +415,20 @@
 
     $('engine').disabled = true;
     $('start').disabled = true;
+    lockMusicPicker(true);
     $('player').hidden = false;
 
     // первый трек — play() вызывается прямо в нажатии
     var d = decks[0], f = musicFiles[0];
-    cur = 0; idx = 0; busy = true;
+    cur = 0; idx = 0; setBusy(true);
     var loadP = d.load(f);
     var playP = mode === 'stream' ? d.start() : loadP.then(function () { return d.start(); });
     Promise.all([loadP, playP]).then(function () {
       fadeIn(d.gain, 1.5);
-      stats.tracks++; busy = false; updateTitles();
+      stats.tracks++; setBusy(false); updateTitles();
       log('▶ «' + f.name + '» (' + fmt(d.dur()) + ')');
     }).catch(function (e) {
-      busy = false;
+      setBusy(false);
       log('Не удалось начать: ' + e.message, 'err');
       showResume();
     });
@@ -369,7 +441,7 @@
     var n = musicFiles.length;
     next = ((next % n) + n) % n;
     if (next === 0 && idx === n - 1 && n > 1) log('Список закончился — начинаю сначала');
-    busy = true;
+    setBusy(true);
     var from = decks[cur], to = decks[1 - cur], f = musicFiles[next], X = fadeSec || settings.xfade, t = performance.now();
     log('→ ' + reason + ': «' + f.name + '»');
     to.load(f).then(function () {
@@ -386,9 +458,9 @@
       cur = 1 - cur; idx = next; stats.tracks++; skipCount = 0;
       updateTitles();
       log('▶ «' + f.name + '» (' + fmt(to.dur()) + ')');
-      setTimeout(function () { if (from !== decks[cur]) from.stop(); busy = false; }, X * 1000 + 300);
+      setTimeout(function () { if (from !== decks[cur]) from.stop(); setBusy(false); }, X * 1000 + 300);
     }).catch(function (e) {
-      to.stop(); busy = false;
+      to.stop(); setBusy(false);
       if (e && e.cancelled) return;
       if (e && e.name === 'NotAllowedError') {
         log('Система не разрешила начать трек без нажатия', 'err');
@@ -419,17 +491,19 @@
       stopTimer = setTimeout(function () {
         stopTimer = null;
         decks.forEach(function (d) { if (d.active) d.stop(); });
-        busy = false;
+        setBusy(false);
       }, 900);
       $('stop').textContent = '▶ Играть';
+      lockMusicPicker(false);
       log('⏹ Стоп');
     } else {
       if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
       decks.forEach(function (d) { if (d.active) d.stop(); });
-      stopped = false; busy = false;
+      stopped = false; setBusy(false);
       $('stop').textContent = '⏹ Стоп';
       log('▶ Играть снова');
-      crossfadeTo(idx, 'продолжение после стопа', 1.5);
+      lockMusicPicker(true);
+      crossfadeTo(idx < 0 ? 0 : idx, 'продолжение после стопа', 1.5);
     }
   });
 
@@ -437,9 +511,9 @@
   $('mark').addEventListener('click', function () {
     if (!running) return;
     stats.marks++;
-    var d = decks[cur];
-    log('🔸 ЩЕЛЧОК №' + stats.marks + ': «' + (musicFiles[idx] ? musicFiles[idx].name : '—') + '» на ' +
-        d.time().toFixed(1) + ' с из ' + fmt(d.dur()) +
+    var d = decks[cur], tm = d.time();
+    log('🔸 ЩЕЛЧОК №' + stats.marks + ': «' + (decks[cur].fileName || '—') + '» около ' +
+        Math.max(0, tm - 1.2).toFixed(1) + ' с (нажато на ' + tm.toFixed(1) + ' с) из ' + fmt(d.dur()) +
         ' · переход: ' + (busy ? 'идёт' : 'нет') +
         ' · голос: ' + (curVoice ? 'звучит' : 'нет') +
         ' · ограничитель: ' + (settings.limiter ? 'вкл' : 'выкл') +
@@ -464,7 +538,7 @@
       var t = ctx.currentTime, p = musicBus.gain;
       p.cancelScheduledValues(0); p.setValueAtTime(1, t); p.linearRampToValueAtTime(settings.duck, t + 0.4);
       var s = ctx.createBufferSource();
-      s.buffer = buf; s.connect(voiceBus);
+      s.buffer = buf; s.connect(voiceIn);
       s.onended = function () {
         var t2 = ctx.currentTime;
         p.cancelScheduledValues(0); p.setValueAtTime(settings.duck, t2); p.linearRampToValueAtTime(1, t2 + 0.8);
@@ -475,7 +549,8 @@
       s.start(t + 0.45);
       curVoice = s;
       $('duck').textContent = '⏹ Остановить голос';
-      log('Голос: музыка приглушена до ' + Math.round(settings.duck * 100) + '%, реплика ' + buf.duration.toFixed(1) + ' с');
+      log('Голос: музыка приглушена до ' + Math.round(settings.duck * 100) + '%, реплика ' + buf.duration.toFixed(1) +
+          ' с · голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx]);
     }).catch(function (e) { curVoice = null; log('Голос: ' + e.message, 'err'); });
   });
 
@@ -525,9 +600,20 @@
   });
 
   // ---------- наблюдение ----------
+  function setBusy(v) {
+    busy = v;
+    $('next').disabled = v;
+    $('next').textContent = v ? '⏳ Переход…' : '⏭ Следующий трек';
+  }
+  function lockMusicPicker(lock) {
+    $('music').disabled = lock;
+    $('music').parentNode.style.opacity = lock ? '0.4' : '1';
+    if (!lock && $('musicInfo').textContent.indexOf('можно выбрать') < 0) $('musicInfo').textContent += ' · можно выбрать другие файлы';
+  }
   function updateTitles() {
     var n = musicFiles.length;
-    $('title').textContent = musicFiles[idx] ? musicFiles[idx].name : '—';
+    // название берётся из деки, которая реально играет
+    $('title').textContent = (decks[cur] && decks[cur].fileName) || '—';
     $('nextTitle').textContent = n ? musicFiles[(idx + 1 + n) % n].name : '—';
   }
   var lastTick = performance.now(), lastCT = null, lastCTwall = 0, lastDeck = null;
@@ -580,10 +666,11 @@
       ', треков: ' + stats.tracks + ', ошибок: ' + stats.errors +
       ', щелчков отмечено: ' + stats.marks + ', подклиниваний: ' + stats.glitches + ', подтормаживаний: ' + stats.lags +
       '\nПереход ' + settings.xfade + ' с, музыка под голосом ' + Math.round(settings.duck * 100) +
-      '%, ограничитель ' + (settings.limiter ? 'вкл' : 'выкл');
+      '%, ограничитель ' + (settings.limiter ? 'вкл' : 'выкл') +
+      ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ тест v5.1\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ тест v5.3\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -596,7 +683,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; });
 
-  log('Страница загружена (v5.1) · ' + navigator.userAgent);
+  log('Страница загружена (v5.3) · ' + navigator.userAgent);
 })();
 </script>
 </body>
