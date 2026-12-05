@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · пульт v1</title>
+<title>AI-DJ · пульт v2</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3; --accent:#ff9f1c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -31,13 +31,22 @@
   .keyrow { display:flex; gap:8px; margin-top:10px; }
   .keyrow input { flex:1; font-size:16px; padding:10px; border-radius:10px; border:1px solid var(--line); background:#0f1115; color:var(--text); }
   .keyrow .btn { width:auto; margin:0; padding:10px 14px; font-size:15px; }
+  .list { margin:0; padding:0; list-style:none; }
+  .list li { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+  .list li:first-child { border-top:0; }
+  .list .nm { flex:1; font-size:15px; word-break:break-word; }
+  .list li.now .nm { color:var(--accent); font-weight:600; }
+  .list li.queued .nm { color:#7ef0b8; }
+  .sbtn { border:0; border-radius:10px; padding:9px 10px; font-size:14px; font-weight:600; background:#2b313d; color:var(--text); touch-action:manipulation; white-space:nowrap; }
+  .clipbtn { display:block; width:100%; text-align:left; border:0; border-radius:12px; padding:14px; margin:6px 0; font-size:16px; font-weight:600; background:#2b313d; color:var(--text); touch-action:manipulation; }
+  .clipbtn.playing { background:#4a2f5e; }
   #log { white-space:pre-wrap; font:12px/1.45 ui-monospace, Menlo, monospace; color:#c9cfdb; max-height:220px; overflow:auto; margin:8px 0 0; }
 </style>
 </head>
 <body>
 <header>
   <h1>Пульт</h1>
-  <div class="sub">AI-DJ · пульт v1 · Алекс и Мия</div>
+  <div class="sub">AI-DJ · пульт v2 · Алекс и Мия</div>
 </header>
 
 <section>
@@ -59,12 +68,23 @@
 
 <section>
   <button id="next" class="btn primary">⏭ Следующий трек</button>
-  <button id="voice" class="btn">🎙 Голос ведущих</button>
+  <button id="voice" class="btn">🎙 Тест голоса</button>
   <div class="pair">
     <button id="stop" class="btn">⏹ Стоп</button>
     <button id="hello" class="btn">📶 Проверить связь</button>
   </div>
   <div id="feedback" class="muted"></div>
+</section>
+
+<section>
+  <h2>Реплики ведущих</h2>
+  <div id="clips" class="muted">Нет данных — выберите файлы в «Ведущих» на аудиостанции</div>
+</section>
+
+<section>
+  <h2>Песни</h2>
+  <div class="muted" style="margin-bottom:6px">▶ — играет · ⏭ — следующая · 🎙 — есть подводка ведущих</div>
+  <ul id="tracks" class="list"></ul>
 </section>
 
 <section>
@@ -151,11 +171,11 @@
 
   function resetControls() {
     $('next').disabled = false; $('next').textContent = '⏭ Следующий трек';
-    $('voice').textContent = '🎙 Голос ведущих';
+    $('voice').textContent = '🎙 Тест голоса';
   }
   function setStation(on) {
     stationOnline = on;
-    if (!on) { resetControls(); status = null; $('title').textContent = '—'; $('nextTitle').textContent = '—'; }
+    if (!on) { resetControls(); status = null; $('title').textContent = '—'; $('nextTitle').textContent = '—'; lastClipsKey = lastTracksKey = ''; }
     $('stationPill').className = 'pill ' + (on ? 'on' : 'off');
     $('stationPill').textContent = on ? 'Аудиостанция: на связи' : 'Аудиостанция: не на связи';
   }
@@ -166,7 +186,8 @@
     $('stop').textContent = st.state === 'stopped' ? '▶ Играть' : '⏹ Стоп';
     $('next').disabled = !!st.busy;
     $('next').textContent = st.busy ? '⏳ Переход…' : '⏭ Следующий трек';
-    $('voice').textContent = st.voice ? '⏹ Остановить голос' : '🎙 Голос ведущих';
+    $('voice').textContent = st.voice ? '⏹ Остановить реплику' : '🎙 Тест голоса';
+    renderLists(st);
   }
 
   var link = makeLink('remote', function (m) {
@@ -198,17 +219,56 @@
     clearTimeout(fbTimer); fbTimer = setTimeout(function () { $('feedback').textContent = ''; }, 6000);
   }
   var seq = 0;
-  function cmd(name) {
+  function cmd(name, args) {
     var id = 'c' + Date.now() + '_' + (++seq);
-    if (!link.send({ type: 'cmd', cmd: name, id: id })) { feedback('Нет связи с интернетом — команда не отправлена', true); return; }
+    if (!link.send({ type: 'cmd', cmd: name, id: id, args: args || null })) { feedback('Нет связи с интернетом — команда не отправлена', true); return; }
     pending[id] = Date.now();
     feedback('Отправлено…', false);
     log('→ ' + name);
   }
   $('next').addEventListener('click', function () { cmd('next'); });
-  $('voice').addEventListener('click', function () { cmd('voice'); });
+  $('voice').addEventListener('click', function () { cmd(status && status.voice ? 'stopclip' : 'voice'); });
   $('stop').addEventListener('click', function () { cmd(status && status.state === 'stopped' ? 'play' : 'stop'); });
   $('hello').addEventListener('click', function () { cmd('hello'); });
+
+  function pretty(s) { return String(s).replace(/\.[A-Za-z0-9]{2,4}$/, '').replace(/_/g, ' '); }
+  var lastClipsKey = '', lastTracksKey = '';
+  function renderLists(st) {
+    var clips = st.clips || [], tracks = st.tracks || [];
+    var ck = JSON.stringify([clips, st.clip]);
+    if (ck !== lastClipsKey) {
+      lastClipsKey = ck;
+      var box = $('clips');
+      if (!clips.length) { box.className = 'muted'; box.textContent = 'Нет данных — выберите файлы в «Ведущих» на аудиостанции'; }
+      else {
+        box.className = ''; box.innerHTML = '';
+        clips.forEach(function (name) {
+          var b = document.createElement('button');
+          b.className = 'clipbtn' + (st.clip === name ? ' playing' : '');
+          b.textContent = (st.clip === name ? '🔊 ' : '▶ ') + pretty(name);
+          b.addEventListener('click', function () { cmd('clip', { name: name }); });
+          box.appendChild(b);
+        });
+      }
+    }
+    var tk = JSON.stringify([tracks, st.cur, st.queued, st.intros]);
+    if (tk !== lastTracksKey) {
+      lastTracksKey = tk;
+      var ul = $('tracks'); ul.innerHTML = '';
+      tracks.forEach(function (name, i) {
+        var li = document.createElement('li');
+        var isNow = st.cur === i, isQ = st.queued === i;
+        li.className = isNow ? 'now' : (isQ ? 'queued' : '');
+        var nm = document.createElement('span'); nm.className = 'nm';
+        nm.textContent = (isNow ? '▶ ' : isQ ? '⏭ ' : '') + pretty(name) + (st.intros && st.intros[i] ? ' 🎙' : '');
+        var bq = document.createElement('button'); bq.className = 'sbtn'; bq.textContent = 'Следующей';
+        bq.addEventListener('click', function () { cmd('queue', { i: i, name: name }); });
+        var bn = document.createElement('button'); bn.className = 'sbtn'; bn.textContent = 'Сейчас';
+        bn.addEventListener('click', function () { if (confirm('Включить сейчас «' + pretty(name) + '»?')) cmd('playnow', { i: i, name: name }); });
+        li.appendChild(nm); li.appendChild(bq); li.appendChild(bn); ul.appendChild(li);
+      });
+    }
+  }
 
   // прогресс трека между сообщениями статуса
   setInterval(function () {
