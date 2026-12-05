@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7</title>
+<title>AI-DJ · аудиостанция v7.1</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7 · управление с пульта через интернет</div>
+  <div class="sub">AI-DJ · v7.1 · управление с пульта через интернет</div>
 </header>
 
 <section id="linkbox">
@@ -308,25 +308,45 @@
     vfx.merge = ctx.createChannelMerger(2);
     vfx.width = ctx.createGain();
 
-    voiceIn.connect(vfx.dry); vfx.dry.connect(voiceBus);
+    voiceIn.connect(vfx.dry);
     voiceIn.connect(vfx.hp); vfx.hp.connect(vfx.warm); vfx.warm.connect(vfx.pres); vfx.pres.connect(vfx.comp);
     vfx.comp.connect(vfx.makeup);
-    vfx.makeup.connect(vfx.proc); vfx.proc.connect(voiceBus);
-    vfx.makeup.connect(vfx.revSend); vfx.revSend.connect(vfx.conv); vfx.conv.connect(vfx.revLp); vfx.revLp.connect(voiceBus);
+    vfx.makeup.connect(vfx.proc);
+    vfx.makeup.connect(vfx.revSend); vfx.revSend.connect(vfx.conv); vfx.conv.connect(vfx.revLp);
     vfx.makeup.connect(vfx.dL); vfx.makeup.connect(vfx.dR);
     vfx.dL.connect(vfx.merge, 0, 0); vfx.dR.connect(vfx.merge, 0, 1);
-    vfx.merge.connect(vfx.width); vfx.width.connect(voiceBus);
+    vfx.merge.connect(vfx.width);
     applyVoice();
+  }
+  // подключаем только нужные ветки: неподключённые узлы (особенно реверберация) не тратят процессор
+  var vroute = { dry: false, proc: false, rev: false, wide: false, bus: false };
+  function route(key, node, on) {
+    if (vroute[key] === on) return;
+    try { if (on) node.connect(voiceBus); else node.disconnect(); } catch (e) {}
+    vroute[key] = on;
   }
   function applyVoice() {
     if (!ctx || !voiceIn) return;
     var m = settings.voiceFx;
-    vfx.dry.gain.value = m === 'none' ? 1 : 0;
-    vfx.proc.gain.value = m === 'none' ? 0 : 1;
-    vfx.revSend.gain.value = (m === 'hall' || m === 'wide') ? 0.16 : 0;
-    vfx.width.gain.value = m === 'wide' ? 0.3 : 0;
+    vfx.revSend.gain.value = 0.16; vfx.width.gain.value = 0.3; vfx.dry.gain.value = 1; vfx.proc.gain.value = 1;
+    route('dry', vfx.dry, m === 'none');
+    route('proc', vfx.proc, m !== 'none');
+    route('rev', vfx.revLp, m === 'hall' || m === 'wide');
+    route('wide', vfx.width, m === 'wide');
     voiceBus.gain.value = dbToGain(settings.voiceDb);
   }
+  // голосовая шина подключается к общему миксу только пока звучит реплика
+  var voiceOffT = null;
+  function voiceBusOn(on) {
+    clearTimeout(voiceOffT);
+    if (on) { if (!vroute.bus) { try { voiceBus.connect(mix); } catch (e) {} vroute.bus = true; } return; }
+    voiceOffT = setTimeout(function () {
+      if (curVoice || !vroute.bus) return;
+      try { voiceBus.disconnect(); } catch (e) {}
+      vroute.bus = false;
+    }, 2500);
+  }
+
   function applyLimiter() {
     if (!ctx) return;
     mix.disconnect();
@@ -472,7 +492,7 @@
     master = ctx.createGain(); master.gain.value = 1;
     musicBus = ctx.createGain(); musicBus.gain.value = 1;
     voiceBus = ctx.createGain(); voiceBus.gain.value = 1;
-    musicBus.connect(mix); voiceBus.connect(mix);
+    musicBus.connect(mix);
     limiterNode.connect(master); master.connect(ctx.destination);
     applyLimiter();
     buildVoiceChain();
@@ -634,12 +654,12 @@
       p.cancelScheduledValues(0); p.setValueAtTime(ducked ? settings.duck : 1, t); p.linearRampToValueAtTime(settings.duck, t + 0.4);
       ducked = true;
       var s = ctx.createBufferSource();
-      s.buffer = buf; s.connect(voiceIn);
+      s.buffer = buf; s.connect(voiceIn); voiceBusOn(true);
       s.onended = function () {
         if (curVoice !== s) return; // эту реплику заменили другой
         var t2 = ctx.currentTime;
         p.cancelScheduledValues(0); p.setValueAtTime(settings.duck, t2); p.linearRampToValueAtTime(1, t2 + 0.8);
-        ducked = false; curVoice = null; curClipName = null;
+        ducked = false; curVoice = null; curClipName = null; voiceBusOn(false);
         $('duck').textContent = '🎙 Тест голоса';
         log('Реплика закончилась, громкость музыки восстановлена');
         sendStatus();
@@ -889,7 +909,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7',
+      type: 'status', ver: '7.1',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -916,7 +936,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v7.1\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -929,7 +949,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7) · ' + navigator.userAgent);
+  log('Страница загружена (v7.1) · ' + navigator.userAgent);
 })();
 </script>
 </body>
