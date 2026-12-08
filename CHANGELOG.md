@@ -1,28 +1,28 @@
-# AI-DJ — история версий
+# AI Party DJ — Changelog
 
-Здесь кратко: что и когда изменилось. Подробности — в описаниях коммитов.
+A short history of what changed and when. Details are in the commit messages.
 
-| Файл | Адрес |
+| Component | Location |
 |---|---|
-| Аудиостанция (iPhone 7) | `https://ob080270.github.io/party-dj/station.html?v=…` |
-| Пульт (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
-| Посредник (Cloudflare) | папка `relay/`, выкладка: `npx wrangler deploy` |
+| Audio station (iPhone 7) | `https://ob080270.github.io/party-dj/station.html?v=…` |
+| Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
+| Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
-## 08.12.2026
-- **Посредник v2** (`relay/`, на Cloudflare ещё не выложен): заказ песен гостями.
-  - Отдельный гостевой ключ `GUEST_KEY` — гости могут только заказывать, управлять станцией нельзя.
-  - Вход гостя по имени, «Это вы, Оксана?», телефон помнит гостя.
-  - Очередь: заявки группируются по песне, во время которой поданы; раньше поданные группы — раньше; внутри группы — по голосам, затем по времени. Заявка, прождавшая 2 песни, идёт следующей.
-  - 1 активная заявка на гостя, «+1» за чужую заявку — без ограничений, повтор песни не раньше чем через 30 мин, во время танцевального блока заказы ждут.
-  - С пульта: включить/выключить заказы, убрать заявку.
-  - Автотест на локальной копии: 21 проверка пройдена.
-- **Станция v7.2** (выложена пользователем): джингл → самопрезентация → блок M0 → танцы MD → диалог после MD03 → ручной режим; префиксы имён файлов M0/MD/MF/MS/RR/UD.
+## 2026-12-08
+- **Relay v2** (`relay/`, not yet deployed to Cloudflare): song requests from guests.
+  - Separate guest key `GUEST_KEY` — guests can only request songs, never control the station.
+  - Guest sign-in by name, "Is that you, Oksana?" recovery, the phone remembers the guest.
+  - Queue: requests are grouped by the song that was playing when they were made; earlier groups play first; within a group, by number of votes, then by time. A request that has waited 2 songs goes next.
+  - One active request per guest, unlimited "+1" votes on other requests, the same song can be requested again only after 30 minutes, requests wait while a dance block is playing.
+  - Remote: enable/disable requests, remove a request.
+  - Automated test against a local `wrangler dev` instance: 21 checks passed.
+- **Station v7.2** (uploaded by the author): jingle → host self-introduction → opening block M0 → dance block MD → host dialogue after MD03 → manual mode; file-name prefixes M0/MD/MF/MS/RR/UD.
 
-## 06.12.2026
-- **Станция v7.1**: меньше нагрузки на процессор (голосовая шина подключается только во время реплики).
+## 2026-12-06
+- **Station v7.1**: lower CPU load (the voice bus is connected only while a host clip is playing).
 
-## 05.12.2026
-- **Станция v7 / пульт v2**: подводки к песням (один раз за вечер), реплики ведущих с пульта, «Следующей» / «Сейчас».
+## 2026-12-05
+- **Station v7 / Remote v2**: song intros by the hosts (once per evening), host clips triggered from the remote, "Play next" / "Play now".
 
-## 04.12.2026
-- **Посредник v1** (Cloudflare Worker + Durable Object): связь станции и пульта по ключу комнаты `ROOM_KEY`.
+## 2026-12-04
+- **Relay v1** (Cloudflare Worker + Durable Object): station ↔ remote link protected by a room key `ROOM_KEY`.
