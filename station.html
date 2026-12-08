@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7.1</title>
+<title>AI-DJ · аудиостанция v7.2</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7.1 · управление с пульта через интернет</div>
+  <div class="sub">AI-DJ · v7.2 · программа начала вечера + пульт</div>
 </header>
 
 <section id="linkbox">
@@ -183,6 +183,9 @@
   // ---------- состояние ----------
   var musicFiles = [], voiceFiles = [], openingFile = null, introKeys = {}, bufCache = {}, bufOrder = [], curVoice = null, curClipName = null;
   var introDone = {}, queued = null, firstIdx = 0, onOpening = false, ducked = false;
+  // v7.2: программа начала вечера
+  var jingleFile = null, outroKeys = {}, outroDone = {}, outroCount = 0;
+  var pre = [], afterOpening = false, curSpecial = false, manualMode = false, lastMF = -1, outroTimer = null;
   var ctx, mix, master, limiterNode, musicBus, voiceBus, decks = [], mode = 'stream';
   var cur = 0, idx = 0, busy = false, running = false, stopped = false, skipCount = 0;
   var settings = { xfade: 6, duck: 0.25, limiter: true, voiceDb: 1, voiceFx: 'close' };
@@ -221,20 +224,25 @@
   $('firstTrack').addEventListener('change', function (e) { firstIdx = +e.target.value; log('Первая песня: «' + musicFiles[firstIdx].name + '»'); });
   $('voice').addEventListener('change', function (e) {
     voiceFiles = Array.prototype.slice.call(e.target.files || []).sort(byName);
-    bufCache = {}; bufOrder = []; introKeys = {};
-    openingFile = null;
+    bufCache = {}; bufOrder = []; introKeys = {}; outroKeys = {};
+    openingFile = null; jingleFile = null;
     voiceFiles.forEach(function (f) {
       if (!openingFile && /teamintroduction/i.test(f.name)) openingFile = f;
+      if (!jingleFile && /jingle/i.test(f.name)) jingleFile = f;
       var m = f.name.match(/^(?:[A-Za-z]?\d+_)?(.+?)_intro(?:\.[^.]+)?$/i);
       if (m) introKeys[f.name] = norm(m[1]);
+      var o = f.name.match(/^(.+?)_outro(?:\.[^.]+)?$/i);
+      if (o) outroKeys[f.name] = norm(o[1]);
     });
-    var nIntro = Object.keys(introKeys).length;
+    var nIntro = Object.keys(introKeys).length, nOutro = Object.keys(outroKeys).length;
     $('voiceInfo').textContent = voiceFiles.length
-      ? 'Реплик: ' + voiceFiles.length + ' · самопрезентация: ' + (openingFile ? '✓' : 'нет') + ' · подводок к песням: ' + nIntro
+      ? 'Реплик: ' + voiceFiles.length + ' · джингл: ' + (jingleFile ? '✓' : 'нет') + ' · самопрезентация: ' + (openingFile ? '✓' : 'нет') +
+        ' · подводок: ' + nIntro + ' · диалогов после песен: ' + nOutro
       : 'Файлы не выбраны — «Тест голоса» прозвучит гудками';
     log('Выбрано реплик ведущих: ' + voiceFiles.length);
     voiceFiles.forEach(function (f, i) { log('  ' + (i + 1) + '. ' + f.name + ' · ' + (f.size / 1048576).toFixed(1) + ' МБ'); });
-    if (openingFile) log('Самопрезентация: «' + openingFile.name + '» — прозвучит сразу после «Старт»');
+    if (jingleFile) log('Джингл: «' + jingleFile.name + '» — прозвучит первым после «Старт»');
+    if (openingFile) log('Самопрезентация: «' + openingFile.name + '» — прозвучит ' + (jingleFile ? 'после джингла' : 'сразу после «Старт»'));
     reportIntros();
     sendStatus();
   });
@@ -247,7 +255,22 @@
     }
     return null;
   }
+  function findOutroFor(song) {
+    if (!song) return null;
+    var key = norm(song.name);
+    for (var i = 0; i < voiceFiles.length; i++) {
+      var k = outroKeys[voiceFiles[i].name];
+      if (k && key.indexOf(k) === 0) return voiceFiles[i];
+    }
+    return null;
+  }
+  function cat(f) { return f ? f.name.slice(0, 2).toUpperCase() : ''; }
   function reportIntros() {
+    Object.keys(outroKeys).forEach(function (name) {
+      var song = null;
+      for (var i = 0; i < musicFiles.length; i++) if (norm(musicFiles[i].name).indexOf(outroKeys[name]) === 0) { song = musicFiles[i]; break; }
+      if (musicFiles.length) log(song ? 'Диалог «' + name + '» → после песни «' + song.name + '»' : 'Диалог «' + name + '»: песня не найдена среди выбранной музыки', song ? '' : 'warn');
+    });
     Object.keys(introKeys).forEach(function (name) {
       var song = null;
       for (var i = 0; i < musicFiles.length; i++) if (norm(musicFiles[i].name).indexOf(introKeys[name]) >= 0) { song = musicFiles[i]; break; }
@@ -515,13 +538,17 @@
 
     // первый трек — play() вызывается прямо в нажатии
     var d = decks[0], n0 = musicFiles.length, f;
-    if (openingFile) { f = openingFile; idx = (firstIdx - 1 + n0) % n0; onOpening = true; log('🎬 Самопрезентация ведущих, затем «' + musicFiles[firstIdx].name + '»'); }
+    pre = [jingleFile, openingFile].filter(Boolean);
+    if (pre.length) {
+      f = pre.shift(); idx = (firstIdx - 1 + n0) % n0; onOpening = true; curSpecial = true; afterOpening = true;
+      log('🎬 Начало вечера: ' + [jingleFile && 'джингл', openingFile && 'самопрезентация'].filter(Boolean).join(' → ') + ' → «' + musicFiles[firstIdx].name + '»');
+    }
     else { f = musicFiles[firstIdx]; idx = firstIdx; }
     cur = 0; setBusy(true);
     var loadP = d.load(f);
     var playP = mode === 'stream' ? d.start() : loadP.then(function () { return d.start(); });
     Promise.all([loadP, playP]).then(function () {
-      fadeIn(d.gain, 1.5);
+      fadeIn(d.gain, curSpecial ? 0.4 : 1.5);
       stats.tracks++; setBusy(false); updateTitles();
       log('▶ «' + f.name + '» (' + fmt(d.dur()) + ')');
     }).catch(function (e) {
@@ -532,14 +559,20 @@
   });
 
   // ---------- переходы ----------
-  function crossfadeTo(next, reason, fadeSec) {
+  // opts.file — особый файл (джингл, самопрезентация): играет как трек, номер в списке не меняется
+  // opts.outro — реплика-диалог, запускается на этом треке после перехода
+  function crossfadeTo(next, reason, fadeSec, opts) {
+    opts = opts || {};
     if (busy) { log('Переход уже идёт — команда пропущена'); return; }
     if (!musicFiles.length) return;
-    var n = musicFiles.length;
-    next = ((next % n) + n) % n;
-    if (next === 0 && idx === n - 1 && n > 1 && !onOpening && reason.indexOf('сейчас') < 0) log('Список закончился — начинаю сначала');
+    var n = musicFiles.length, special = opts.file || null;
+    if (!special) {
+      next = ((next % n) + n) % n;
+      if (next === 0 && idx === n - 1 && n > 1 && !onOpening && !manualMode && reason.indexOf('сейчас') < 0) log('Список закончился — начинаю сначала');
+    }
     setBusy(true);
-    var from = decks[cur], to = decks[1 - cur], f = musicFiles[next], X = fadeSec || settings.xfade, t = performance.now();
+    clearTimeout(outroTimer);
+    var from = decks[cur], to = decks[1 - cur], f = special || musicFiles[next], X = fadeSec || settings.xfade, t = performance.now();
     log('→ ' + reason + ': «' + f.name + '»');
     to.load(f).then(function () {
       if (stopped) throw { cancelled: true };
@@ -550,15 +583,26 @@
       return to.start();
     }).then(function () {
       var fromActive = from.active;
-      onOpening = false;
-      var intro = reason.indexOf('продолжение') < 0 ? findIntroFor(f) : null;
+      if (!special) onOpening = false;
+      curSpecial = !!special;
+      var intro = !special && !opts.outro && reason.indexOf('продолжение') < 0 ? findIntroFor(f) : null;
       if (intro && !introDone[intro.name] && !curVoice) {
         introDone[intro.name] = true;
         playClip(intro, 'подводка к «' + f.name + '»').catch(function (e) { log('Подводка: ' + e.message, 'err'); });
       }
+      if (opts.outro) {
+        var oc = opts.outro, delay = Math.max(1, X) * 1000;
+        log('💬 Диалог «' + oc.name + '» начнётся через ' + (delay / 1000).toFixed(0) + ' с на фоне «' + f.name + '»');
+        outroTimer = setTimeout(function () {
+          if (stopped) return;
+          playClip(oc, 'диалог после песни').catch(function (e) { log('Диалог: ' + e.message, 'err'); });
+        }, delay);
+        if (!manualMode) { manualMode = true; log('🕹 Дальше — ручной режим: треки выбираются с пульта; если ничего не выбрано — фоновые песни MF по порядку'); }
+      }
       fadeIn(to.gain, X);
       if (fromActive) fadeOut(from.gain, X);
-      cur = 1 - cur; idx = next; stats.tracks++; skipCount = 0;
+      cur = 1 - cur; stats.tracks++; skipCount = 0;
+      if (!special) { idx = next; if (cat(f) === 'MF') lastMF = next; }
       updateTitles();
       log('▶ «' + f.name + '» (' + fmt(to.dur()) + ')');
       setTimeout(function () { if (from !== decks[cur]) from.stop(); setBusy(false); }, X * 1000 + 300);
@@ -572,14 +616,15 @@
       }
       log('Трек «' + f.name + '» пропущен: ' + (e && e.message), 'err');
       skipCount++;
-      if (skipCount < n) crossfadeTo(next + 1, 'следующий после ошибки');
+      if (special) { curSpecial = false; advance('следующий после ошибки'); }
+      else if (skipCount < n) crossfadeTo(next + 1, 'следующий после ошибки');
       else log('Ни один файл не воспроизводится', 'err');
     });
   }
   $('next').addEventListener('click', function () {
     if (!running) return;
     if (stopped) { log('Музыка остановлена — сначала нажмите «Играть»'); return; }
-    crossfadeTo(takeNext(), 'кнопка «Следующий трек»');
+    advance('кнопка «Следующий трек»');
   });
 
   // ---------- стоп / играть ----------
@@ -606,7 +651,8 @@
       $('stop').textContent = '⏹ Стоп';
       log('▶ Играть снова');
       lockMusicPicker(true);
-      crossfadeTo(idx < 0 ? 0 : idx, 'продолжение после стопа', 1.5);
+      if (curSpecial) { pre = []; afterOpening = false; curSpecial = false; onOpening = false; crossfadeTo(firstIdx, 'после стопа (начало вечера пропущено)', 1.5); }
+      else crossfadeTo(idx < 0 ? 0 : idx, 'продолжение после стопа', 1.5);
     }
     sendStatus();
   }
@@ -639,7 +685,7 @@
   function testClip() {
     for (var i = 0; i < voiceFiles.length; i++) {
       var f = voiceFiles[i];
-      if (f !== openingFile && !introKeys[f.name]) return f;
+      if (f !== openingFile && f !== jingleFile && !introKeys[f.name] && !outroKeys[f.name]) return f;
     }
     return voiceFiles[0] || null;
   }
@@ -680,15 +726,42 @@
     if (curVoice) { stopVoice(); return; }
     playClip(testClip(), 'тест голоса').catch(function (e) { log('Голос: ' + e.message, 'err'); });
   }
-  function takeNext() {
-    if (queued !== null && queued < musicFiles.length) { var q = queued; queued = null; return q; }
-    return idx + 1;
+  // что звучит дальше: джингл/самопрезентация → первая песня → диалог после песни → выбор с пульта → по порядку
+  function autoSkip(f) { var c = cat(f); return c === 'RR' || c === 'UD'; }
+  function bgIndex() {
+    if (outroCount > 0) for (var i = 0; i < musicFiles.length; i++) if (cat(musicFiles[i]) === 'UD') return i;
+    return firstIdx;
   }
-  function nextName() {
+  function plan() {
     var n = musicFiles.length;
     if (!n) return null;
-    if (queued !== null && queued < n) return musicFiles[queued].name;
-    return musicFiles[((idx + 1) % n + n) % n].name;
+    if (pre.length) return { file: pre[0] };
+    if (afterOpening) return { i: firstIdx, opening: true };
+    var now = !curSpecial && idx >= 0 && idx < n ? musicFiles[idx] : null, oc = findOutroFor(now);
+    if (oc && !outroDone[oc.name]) return { i: bgIndex(), outro: oc };
+    if (queued !== null && queued < n) return { i: queued, q: true };
+    var j, k;
+    if (manualMode) {
+      for (k = 1; k <= n; k++) { j = ((lastMF < 0 ? idx : lastMF) + k) % n; if (cat(musicFiles[j]) === 'MF') return { i: j }; }
+    }
+    for (k = 1; k <= n; k++) { j = (((idx < 0 ? -1 : idx) + k) % n + n) % n; if (!autoSkip(musicFiles[j])) return { i: j }; }
+    return { i: ((idx + 1) % n + n) % n };
+  }
+  function advance(reason) {
+    var p = plan();
+    if (!p) return;
+    if (p.file) { pre.shift(); return crossfadeTo(0, reason, 0.6, { file: p.file }); }
+    var fade = curSpecial ? 1.5 : undefined;
+    if (p.opening) afterOpening = false;
+    if (p.q) queued = null;
+    if (p.outro) { outroDone[p.outro.name] = true; outroCount++; return crossfadeTo(p.i, reason + ' → фон для диалога', fade, { outro: p.outro }); }
+    crossfadeTo(p.i, reason, fade);
+  }
+  function nextName() {
+    var p = plan();
+    if (!p) return null;
+    if (p.file) return p.file.name;
+    return musicFiles[p.i].name + (p.outro ? ' + диалог «' + prettyName(p.outro.name) + '»' : '');
   }
   $('duck').addEventListener('click', toggleVoice);
 
@@ -733,7 +806,7 @@
       d.start().then(function () { log('Воспроизведение возобновлено вручную'); })
         .catch(function (e) { log('Не удалось возобновить: ' + e.message, 'err'); showResume(); });
     } else if (!d.active && !stopped) {
-      crossfadeTo(takeNext(), 'возобновление');
+      advance('возобновление');
     }
   });
 
@@ -792,8 +865,9 @@
       '</b> · Подтормаживаний: <b>' + stats.lags + '</b>';
 
     if (stopped || busy || !d.active) return;
-    if (d.ended()) { log('Трек закончился раньше перехода', 'warn'); crossfadeTo(takeNext(), 'автопереход'); }
-    else if (isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= settings.xfade + 0.3) crossfadeTo(takeNext(), 'автопереход');
+    var tail = curSpecial ? 0.35 : settings.xfade + 0.3;  // джингл и самопрезентация звучат до конца
+    if (d.ended()) { if (!curSpecial) log('Трек закончился раньше перехода', 'warn'); advance('автопереход'); }
+    else if (isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail) advance('автопереход');
   }, 250);
 
   document.addEventListener('visibilitychange', function () {
@@ -878,7 +952,7 @@
     if (m.cmd === 'next') {
       if (stopped) return reply(false, 'Музыка остановлена');
       if (busy) return reply(false, 'Переход уже идёт');
-      crossfadeTo(takeNext(), 'пульт: следующий трек');
+      advance('пульт: следующий трек');
       return reply(true, 'Переключаю');
     }
     if (m.cmd === 'voice') { var was = !!curVoice; toggleVoice(); return reply(true, was ? 'Реплика остановлена' : 'Тест голоса'); }
@@ -895,10 +969,11 @@
     if (m.cmd === 'queue' || m.cmd === 'playnow') {
       var qi = +a.i;
       if (!(qi >= 0 && qi < musicFiles.length) || (a.name && musicFiles[qi].name !== a.name)) return reply(false, 'Песня не найдена — список изменился');
-      if (m.cmd === 'queue') { queued = qi; updateTitles(); return reply(true, 'Следующей: ' + prettyName(musicFiles[qi].name)); }
+      if (m.cmd === 'queue') { queued = qi; updateTitles(); log('Пульт: следующей — «' + musicFiles[qi].name + '»'); return reply(true, 'Следующей: ' + prettyName(musicFiles[qi].name)); }
       if (stopped) return reply(false, 'Музыка остановлена');
       if (busy) return reply(false, 'Переход уже идёт');
-      crossfadeTo(qi, 'пульт: сейчас');
+      pre = []; afterOpening = false;
+      crossfadeTo(qi, 'пульт: сейчас', curSpecial ? 1.5 : undefined);
       return reply(true, 'Включаю: ' + prettyName(musicFiles[qi].name));
     }
     if (m.cmd === 'stop') { if (!stopped) toggleStop(); return reply(true, 'Стоп'); }
@@ -909,10 +984,10 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7.1',
+      type: 'status', ver: '7.2', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
-      next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
+      next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
       clip: curClipName, tracks: musicFiles.map(function (x) { return x.name; }), clips: voiceFiles.map(function (x) { return x.name; }),
       intros: musicFiles.map(function (x) { return findIntroFor(x) ? 1 : 0; }),
       pos: d ? Math.round(d.time()) : 0, dur: d && isFinite(d.dur()) ? Math.round(d.dur()) : 0,
@@ -936,7 +1011,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7.1\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v7.2\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -949,7 +1024,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7.1) · ' + navigator.userAgent);
+  log('Страница загружена (v7.2) · ' + navigator.userAgent);
 })();
 </script>
 </body>
