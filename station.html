@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7.2</title>
+<title>AI-DJ · аудиостанция v7.3</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7.2 · программа начала вечера + пульт</div>
+  <div class="sub">AI-DJ · v7.3 · программа начала вечера + пульт</div>
 </header>
 
 <section id="linkbox">
@@ -185,6 +185,7 @@
   var introDone = {}, queued = null, firstIdx = 0, onOpening = false, ducked = false;
   // v7.2: программа начала вечера
   var jingleFile = null, outroKeys = {}, outroDone = {}, outroCount = 0;
+  var pendingNow = null, preloaded = null, PRELOAD_SEC = 10;
   var pre = [], afterOpening = false, curSpecial = false, manualMode = false, lastMF = -1, outroTimer = null;
   var ctx, mix, master, limiterNode, musicBus, voiceBus, decks = [], mode = 'stream';
   var cur = 0, idx = 0, busy = false, running = false, stopped = false, skipCount = 0;
@@ -227,7 +228,7 @@
     bufCache = {}; bufOrder = []; introKeys = {}; outroKeys = {};
     openingFile = null; jingleFile = null;
     voiceFiles.forEach(function (f) {
-      if (!openingFile && /teamintroduction/i.test(f.name)) openingFile = f;
+      if (!openingFile && /teamintro/i.test(f.name)) openingFile = f;
       if (!jingleFile && /jingle/i.test(f.name)) jingleFile = f;
       var m = f.name.match(/^(?:[A-Za-z]?\d+_)?(.+?)_intro(?:\.[^.]+)?$/i);
       if (m) introKeys[f.name] = norm(m[1]);
@@ -574,7 +575,11 @@
     clearTimeout(outroTimer);
     var from = decks[cur], to = decks[1 - cur], f = special || musicFiles[next], X = fadeSec || settings.xfade, t = performance.now();
     log('→ ' + reason + ': «' + f.name + '»');
-    to.load(f).then(function () {
+    var pl = preloaded; preloaded = null;
+    var usePl = pl && pl.deck === to && pl.name === f.name && to.fileName === f.name;
+    if (pl && !usePl) log('Подготовленный заранее трек не пригодился («' + pl.name + '»)');
+    var loading = usePl ? pl.promise.then(null, function () { return to.load(f); }) : to.load(f);
+    loading.then(function () {
       if (stopped) throw { cancelled: true };
       var ms = Math.round(performance.now() - t);
       if (ms > 300) log('Подготовка трека заняла ' + ms + ' мс', ms > 2000 ? 'warn' : '');
@@ -682,6 +687,9 @@
       return b;
     });
   }
+  // реплики, жёстко привязанные к сценарию (самопрезентация, подводки, диалоги после песен), на пульт не попадают
+  function isBound(f) { return f === openingFile || !!introKeys[f.name] || !!outroKeys[f.name]; }
+  function remoteClips() { return voiceFiles.filter(function (f) { return !isBound(f); }); }
   function testClip() {
     for (var i = 0; i < voiceFiles.length; i++) {
       var f = voiceFiles[i];
@@ -746,6 +754,19 @@
     }
     for (k = 1; k <= n; k++) { j = (((idx < 0 ? -1 : idx) + k) % n + n) % n; if (!autoSkip(musicFiles[j])) return { i: j }; }
     return { i: ((idx + 1) % n + n) % n };
+  }
+  // заранее открыть следующий трек на свободной деке, чтобы в момент перехода не тратить на это время (iPhone 7)
+  function preloadNext() {
+    var p = plan();
+    if (!p) return;
+    var f = p.file || musicFiles[p.i], deck = decks[1 - cur];
+    if (!f || !deck || deck.active) return;
+    var t = performance.now();
+    preloaded = { deck: deck, name: f.name, promise: null };
+    preloaded.promise = deck.load(f).then(function () {
+      log('Следующий трек подготовлен заранее за ' + Math.round(performance.now() - t) + ' мс: «' + f.name + '»');
+    });
+    preloaded.promise.catch(function () {});
   }
   function advance(reason) {
     var p = plan();
@@ -813,6 +834,14 @@
   // ---------- наблюдение ----------
   function setBusy(v) {
     busy = v;
+    if (!v && pendingNow !== null) {
+      var pn = pendingNow; pendingNow = null;
+      setTimeout(function () {
+        if (stopped || busy || !(pn < musicFiles.length)) return;
+        pre = []; afterOpening = false;
+        crossfadeTo(pn, 'пульт: сейчас (после перехода)', curSpecial ? 1.5 : undefined);
+      }, 50);
+    }
     $('next').disabled = v;
     $('next').textContent = v ? '⏳ Переход…' : '⏭ Следующий трек';
     if (!v) sendStatus();
@@ -866,6 +895,7 @@
 
     if (stopped || busy || !d.active) return;
     var tail = curSpecial ? 0.35 : settings.xfade + 0.3;  // джингл и самопрезентация звучат до конца
+    if (!preloaded && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + PRELOAD_SEC) preloadNext();
     if (d.ended()) { if (!curSpecial) log('Трек закончился раньше перехода', 'warn'); advance('автопереход'); }
     else if (isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail) advance('автопереход');
   }, 250);
@@ -961,6 +991,7 @@
       var cf = null;
       for (var i = 0; i < voiceFiles.length; i++) if (voiceFiles[i].name === a.name) cf = voiceFiles[i];
       if (!cf) return reply(false, 'Реплика не найдена на аудиостанции');
+      if (isBound(cf)) return reply(false, 'Эта реплика звучит только по сценарию');
       playClip(cf, 'пульт').then(function () { reply(true, 'Звучит: ' + prettyName(cf.name)); },
                                  function (e) { reply(false, 'Не удалось: ' + e.message); });
       return;
@@ -971,7 +1002,8 @@
       if (!(qi >= 0 && qi < musicFiles.length) || (a.name && musicFiles[qi].name !== a.name)) return reply(false, 'Песня не найдена — список изменился');
       if (m.cmd === 'queue') { queued = qi; updateTitles(); log('Пульт: следующей — «' + musicFiles[qi].name + '»'); return reply(true, 'Следующей: ' + prettyName(musicFiles[qi].name)); }
       if (stopped) return reply(false, 'Музыка остановлена');
-      if (busy) return reply(false, 'Переход уже идёт');
+      if (busy) { pendingNow = qi; log('Пульт: «сейчас» — «' + musicFiles[qi].name + '» включится сразу после текущего перехода'); return reply(true, 'После перехода: ' + prettyName(musicFiles[qi].name)); }
+      pendingNow = null;
       pre = []; afterOpening = false;
       crossfadeTo(qi, 'пульт: сейчас', curSpecial ? 1.5 : undefined);
       return reply(true, 'Включаю: ' + prettyName(musicFiles[qi].name));
@@ -984,11 +1016,11 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7.2', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '7.3', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
-      clip: curClipName, tracks: musicFiles.map(function (x) { return x.name; }), clips: voiceFiles.map(function (x) { return x.name; }),
+      clip: curClipName, tracks: musicFiles.map(function (x) { return x.name; }), clips: remoteClips().map(function (x) { return x.name; }),
       intros: musicFiles.map(function (x) { return findIntroFor(x) ? 1 : 0; }),
       pos: d ? Math.round(d.time()) : 0, dur: d && isFinite(d.dur()) ? Math.round(d.dur()) : 0,
       busy: busy, voice: !!curVoice, files: n
@@ -1011,7 +1043,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7.2\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v7.3\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1024,7 +1056,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7.2) · ' + navigator.userAgent);
+  log('Страница загружена (v7.3) · ' + navigator.userAgent);
 })();
 </script>
 </body>

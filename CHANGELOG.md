@@ -8,6 +8,13 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-09
+- **Station v7.3**:
+  - The next track is opened on the idle deck ~10 s before the transition, so the iPhone 7 no longer opens the file at the moment of the crossfade (attempt to remove clicks at the start of transitions).
+  - Clips that are bound to the script — host self-introduction, song intros (`…_Intro`), dialogues after songs (`…_Outro`) — are no longer listed on the remote and cannot be triggered from it by accident.
+  - "Play now" pressed during a transition is no longer rejected: it runs right after the transition ends.
+  - The self-introduction is detected by `TeamIntro` in the file name (`TeamIntroduction` still works).
+
 ## 2026-12-08
 - **Relay v2** (`relay/`, not yet deployed to Cloudflare): song requests from guests.
   - Separate guest key `GUEST_KEY` — guests can only request songs, never control the station.
