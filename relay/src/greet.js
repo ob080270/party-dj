@@ -160,7 +160,7 @@ export async function tts(env, text, voice, lang) {
       const body = { text, model_id: model };
       if (model !== "eleven_multilingual_v2") body.language_code = LANG_CODE[lang] || undefined;
       if (vs) body.voice_settings = vs;
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICES[voice]}?output_format=mp3_44100_128`, {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICES[voice]}?output_format=mp3_44100_64`, {
         method: "POST",
         headers: { "content-type": "application/json", "xi-api-key": k, accept: "audio/mpeg" },
         body: JSON.stringify(body),

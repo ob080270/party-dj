@@ -8,6 +8,12 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-11 — greeting loudness, lighter audio
+
+- station v7.7: generated greetings play through their own gain, −2 dB vs recorded lines by default (slider «Приветствия гостей», 0…−8 dB).
+- relay: ElevenLabs output mp3 64 kbps instead of 128 — half the payload for the iPhone 7 to receive and decode.
+- relay: Claude replies parsed from the text block; the reason a host's preferred provider failed is shown on the remote (v3.2).
+
 ## 2026-12-10 (late night) — each host gets its own AI
 
 - relay: every guest is assigned a host at check-in (German → Mia; UA/RU alternate Alex/Mia).
