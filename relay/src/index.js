@@ -136,7 +136,7 @@ export class PartyRoom extends DurableObject {
     });
     return { type: "greetState", on: st.greetOn, pending, error: st.greetErr, info: st.greetInfo, guests: Object.keys(st.guests).length, at: Date.now() };
   }
-  pushGreetState() { this.broadcast("remote", this.greetState()); }
+  pushGreetState() { const g = this.greetState(); this.broadcast("remote", g); this.broadcast("station", g); }
 
   // language model decides: ordinary name / nickname with a joke / skip
   async prepareGuest(id) {
@@ -149,7 +149,7 @@ export class PartyRoom extends DurableObject {
     if (!g2) return;
     g2.kind = res.kind; g2.joke = res.joke || ""; g2.by = res.by;
     if (res.kind === "skip") this.st.greetQ = this.st.greetQ.filter((q) => q.id !== id);
-    if (res.errors && res.errors.length && (this.env.OPENAI_KEY || this.env.ANTHROPIC_KEY)) this.st.greetErr = "Модель: " + res.errors.join("; ");
+    if (res.errors && res.errors.length && (key(this.env.OPENAI_KEY) || key(this.env.ANTHROPIC_KEY))) this.st.greetErr = "Модель: " + res.errors.join("; ");
     await this.save();
     this.pushGreetState();
   }
@@ -202,7 +202,7 @@ export class PartyRoom extends DurableObject {
     const res = await classifyName(this.env, name, lang);
     try {
       const clips = await this.makeClips([{ id: "test", name, lang, joke: res.kind === "nick" ? res.joke : "" }]);
-      this.st.greetErr = res.errors && res.errors.length ? "Модель: " + res.errors.join("; ") : "";
+      this.st.greetErr = res.errors && res.errors.length && (key(this.env.OPENAI_KEY) || key(this.env.ANTHROPIC_KEY)) ? "Модель: " + res.errors.join("; ") : "";
       await this.save();
       this.broadcast("station", { type: "greet", reqId: "test", test: true, clips, kind: res.kind, by: res.by });
       this.broadcast("remote", { type: "greetTestResult", ok: true, kind: res.kind, by: res.by, text: clips.map((c) => c.text).join(" | ") });
@@ -231,6 +231,7 @@ export class PartyRoom extends DurableObject {
     } else if (role === "station") {
       server.send(JSON.stringify({ type: "hello", remotes: this.online("remote") }));
       server.send(JSON.stringify(this.publicState()));
+      server.send(JSON.stringify(this.greetState()));
       this.broadcast("remote", { type: "presence", stationOnline: true });
     } else {
       server.send(JSON.stringify({ type: "hello", stationOnline: this.online("station") > 0 }));

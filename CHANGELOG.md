@@ -8,6 +8,13 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-10 (night)
+- **Station v7.6**:
+  - Before the first dance block guest greetings play as soon as they are ready (over the opening songs), not only at transitions.
+  - Greeting windows inside a track: `MD00 окна 3:02-3:15 5:40-6:17` in `Program.txt` — greetings are played only inside these time ranges of that track (the places where the hosts' shouts were removed from the dance opening), and only if the clip fits into the rest of the window; the rest waits for the next window or for the end of the dance block.
+  - Default first song is the first file by name (M001), not "Last Christmas".
+- **Relay v3.1**: greeting queue state is sent to the station too; the "model" warning is shown only when a model key is configured.
+
 ## 2026-12-10 (evening) — guests
 - **Relay v3** (`relay/`): guest greetings.
   - A guest registers with a name and a language (UA / RU / DE); the relay queues a greeting.
