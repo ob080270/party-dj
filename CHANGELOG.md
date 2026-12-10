@@ -8,6 +8,14 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-10 (late night) — each host gets its own AI
+
+- relay: every guest is assigned a host at check-in (German → Mia; UA/RU alternate Alex/Mia).
+- Nickname jokes for Alex's guests are written by Claude (default model `claude-opus-5-5`), for Mia's guests by OpenAI; the other provider is the fallback. Override with `LLM_ALEX` / `LLM_MIA`.
+- Greeting clips are grouped by (language, host), up to 4 per batch.
+- LLM timeout 9 s → 15 s; a guest waits up to 35 s for the joke before being greeted with the template.
+- remote v3.1: host selector for the test greeting; the result shows host and provider.
+
 ## 2026-12-10 (night)
 - **Station v7.6**:
   - Before the first dance block guest greetings play as soon as they are ready (over the opening songs), not only at transitions.

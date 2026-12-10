@@ -104,7 +104,7 @@ async function askClaude(env, user) {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": k, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
-      model: key(env.ANTHROPIC_MODEL) || "claude-haiku-5-5",
+      model: key(env.ANTHROPIC_MODEL) || "claude-opus-5-5",
       max_tokens: 200, system: SYSTEM,
       messages: [{ role: "user", content: user }],
     }),
@@ -115,16 +115,18 @@ async function askClaude(env, user) {
 }
 
 // -> { kind, joke, by } ; never throws (falls back to "person")
-export async function classifyName(env, name, lang) {
+// host: "alex" -> Claude first, "mia" -> OpenAI first (override with LLM_ALEX / LLM_MIA = claude|openai)
+export async function classifyName(env, name, lang, host) {
   if (key(env.LLM_MOCK)) { // local tests only: names with a space or "-" are treated as nicknames
     return /[\s-]/.test(name) ? { kind: "nick", joke: "(шутка про " + name + ")", by: "mock" } : { kind: "person", joke: "", by: "mock" };
   }
   const user = `Name: "${name}". Language for the joke: ${{ ru: "Russian", ua: "Ukrainian", de: "German" }[lang]}.`;
-  const order = key(env.LLM_ORDER) === "claude" ? [["claude", askClaude], ["openai", askOpenAI]] : [["openai", askOpenAI], ["claude", askClaude]];
+  const pref = host === "alex" ? (key(env.LLM_ALEX) || "claude") : host === "mia" ? (key(env.LLM_MIA) || "openai") : key(env.LLM_ORDER);
+  const order = pref === "claude" ? [["claude", askClaude], ["openai", askOpenAI]] : [["openai", askOpenAI], ["claude", askClaude]];
   const errors = [];
   for (const [by, fn] of order) {
     try {
-      const res = await withTimeout(fn(env, user), 9000);
+      const res = await withTimeout(fn(env, user), 15000);
       if (res) return { ...res, by };
       errors.push(`${by}: bad answer`);
     } catch (e) { errors.push(`${by}: ${e.message}`); }

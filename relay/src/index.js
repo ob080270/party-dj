@@ -66,6 +66,7 @@ export class PartyRoom extends DurableObject {
       greetN: s.greetN || 0,        // счётчик для чередования ведущих и шаблонов
       greetErr: s.greetErr || "",   // последняя ошибка приветствий (для пульта)
       greetInfo: s.greetInfo || "", // последняя удачная генерация (модель, настройки)
+      voiceN: s.voiceN || 0,        // чередование Алекс/Мия для UA/RU
     };
     return this.st;
   }
@@ -143,7 +144,7 @@ export class PartyRoom extends DurableObject {
     await this.load();
     const g = this.st.guests[id];
     if (!g) return;
-    const res = await classifyName(this.env, g.greetName || g.name, g.lang || "ru");
+    const res = await classifyName(this.env, g.greetName || g.name, g.lang || "ru", g.voice);
     await this.load();
     const g2 = this.st.guests[id];
     if (!g2) return;
@@ -155,19 +156,19 @@ export class PartyRoom extends DurableObject {
   }
 
   // build clips for guests of one language group -> [{ text, b64, voice, ids }]
+  // one clip per (language, host): Alex's guests get Claude's jokes, Mia's guests — OpenAI's
   async makeClips(list) {
     const st = this.st, clips = [];
-    const order = ["ua", "ru", "de"];
-    for (const lang of order) {
-      const group = list.filter((x) => (x.lang || "ru") === lang);
+    const order = [["ua", "alex"], ["ua", "mia"], ["ru", "alex"], ["ru", "mia"], ["de", "mia"], ["de", "alex"]];
+    for (const [lang, voice] of order) {
+      const group = list.filter((x) => (x.lang || "ru") === lang && (x.voice || (lang === "de" ? "mia" : "alex")) === voice);
       if (!group.length) continue;
       const n = st.greetN++;
-      const voice = lang === "de" ? "mia" : (n % 2 ? "alex" : "mia");
       const text = greetingText(group.map((g) => ({ name: g.name, joke: g.joke })), lang, n);
       const a = await tts(this.env, text, voice, lang);
       clips.push({ text, b64: a.b64, voice, lang, ids: group.map((g) => g.id), names: group.map((g) => g.name) });
       st.greetInfo = `${a.model}, ${a.settings}`;
-      if (clips.length >= 3) break;
+      if (clips.length >= 4) break;
     }
     return clips;
   }
@@ -179,12 +180,12 @@ export class PartyRoom extends DurableObject {
     st.greetQ.forEach((q) => { if (q.status === "sent" && now - (q.sentAt || 0) > 300000) q.status = "pending"; });
     if (!st.greetOn) { this.reply(ws, { type: "greet", reqId, clips: [], reason: "off" }); return; }
     // wait for the language model (nickname check) — up to 25 s after registration; no rush, quality first
-    const ready = (q) => { const g = st.guests[q.id]; return g && (g.kind || now - (g.at || q.at || 0) > 25000); };
+    const ready = (q) => { const g = st.guests[q.id]; return g && (g.kind || now - (g.at || q.at || 0) > 35000); };
     const batch = st.greetQ.filter((q) => q.status === "pending" && ready(q)).slice(0, 8);
     if (!batch.length) { this.reply(ws, { type: "greet", reqId, clips: [] }); return; }
     batch.forEach((q) => { q.status = "sent"; q.sentAt = now; });
     await this.save();
-    const list = batch.map((q) => { const g = st.guests[q.id]; return { id: q.id, name: g.greetName || g.name, lang: g.lang, joke: g.kind === "nick" ? g.joke : "" }; });
+    const list = batch.map((q) => { const g = st.guests[q.id]; return { id: q.id, name: g.greetName || g.name, lang: g.lang, voice: g.voice, joke: g.kind === "nick" ? g.joke : "" }; });
     try {
       const clips = await this.makeClips(list);
       st.greetErr = "";
@@ -199,15 +200,15 @@ export class PartyRoom extends DurableObject {
     this.pushGreetState();
   }
 
-  async testGreeting(name, lang) {
+  async testGreeting(name, lang, voice) {
     await this.load();
-    const res = await classifyName(this.env, name, lang);
+    const res = await classifyName(this.env, name, lang, voice);
     try {
-      const clips = await this.makeClips([{ id: "test", name, lang, joke: res.kind === "nick" ? res.joke : "" }]);
+      const clips = await this.makeClips([{ id: "test", name, lang, voice, joke: res.kind === "nick" ? res.joke : "" }]);
       this.st.greetErr = res.errors && res.errors.length && (key(this.env.OPENAI_KEY) || key(this.env.ANTHROPIC_KEY)) ? "Модель: " + res.errors.join("; ") : "";
       await this.save();
       this.broadcast("station", { type: "greet", reqId: "test", test: true, clips, kind: res.kind, by: res.by });
-      this.broadcast("remote", { type: "greetTestResult", ok: true, kind: res.kind, by: res.by, text: clips.map((c) => c.text).join(" | ") });
+      this.broadcast("remote", { type: "greetTestResult", ok: true, kind: res.kind, by: res.by, voice, text: clips.map((c) => c.text).join(" | ") });
     } catch (e) {
       this.st.greetErr = String(e.message || e);
       await this.save();
@@ -277,7 +278,8 @@ export class PartyRoom extends DurableObject {
         if (cmd === "greetTest") {
           const a = msg.args || {};
           const name = cleanName(a.name) || "Оксана", lang = ["ru", "ua", "de"].includes(a.lang) ? a.lang : "ru";
-          const job = this.testGreeting(name, lang);
+          const voice = a.voice === "alex" || a.voice === "mia" ? a.voice : (lang === "de" ? "mia" : "alex");
+          const job = this.testGreeting(name, lang, voice);
           if (this.ctx.waitUntil) this.ctx.waitUntil(job);
         }
         return;
@@ -383,7 +385,9 @@ export class PartyRoom extends DurableObject {
           finalName = name + " " + n;
         }
         id = id || ("g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-        st.guests[id] = { name: finalName, greetName: name, lang, at: Date.now() };
+        // who greets this guest: Mia speaks German; UA/RU guests alternate between Alex and Mia
+        const voice = lang === "de" ? "mia" : ((st.voiceN = (st.voiceN || 0) + 1) % 2 ? "alex" : "mia");
+        st.guests[id] = { name: finalName, greetName: name, lang, voice, at: Date.now() };
         st.greetQ.push({ id, at: Date.now(), status: "pending" });
         await this.save();
         att.guestId = id; ws.serializeAttachment(att);
