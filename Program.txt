@@ -44,7 +44,7 @@ Jingle_TimeDancing
 MD40                 # Синий иней
 MD50                 # Всё, что в жизни есть у меня
 MD60                 # JL Funny Dance
-MD70                 # Помнишь Modern Talking (подводка MD70_…_Intro — когда будет готова)
+MD70                 # Помнишь Modern Talking (подводка MD70_ModernTalking_Intro из «Ведущих»)
 
 # Медляки
 MS20                 # Любимая моя
