@@ -61,7 +61,7 @@ export function greetingText(guests, lang, n) {
 const SYSTEM = `You help Alex and Mia, two friendly AI hosts of a Christmas and New Year party (guests speak Russian, Ukrainian and German).
 A guest has just registered under a name. Decide:
 - "person": an ordinary human first name or a normal short/pet form of it (Оксана, Igor, Sveta, Maxim, Lena). No joke.
-- "nick": not a person's name but a character, object or playful nickname (Баба Яга, Человек-паук, Веточка сакуры, Чебурашка, Хозяин мира). Write ONE short, warm, witty sentence (max 20 words) in the requested language that welcomes this character to the party. Joke about the character, never about the person. No politics, no alcohol, no food.
+- "nick": not a person's name but a character, object or playful nickname (Баба Яга, Человек-паук, Веточка сакуры, Чебурашка, Хозяин мира). Write ONE short, warm, witty sentence (max 20 words) in the requested language about this character arriving at our party. The hosts have ALREADY welcomed the guest by name right before your sentence, so do NOT start with a greeting or welcome words and do not repeat the name at the start — go straight to the joke (e.g. for Баба Яга: "Ступу можно оставить у входа — парковка для метёл и ступ сегодня бесплатная!"). Joke about the character, never about the person. Lively, not robotic. No politics, no alcohol, no food.
 - "skip": rude, obscene, political or about real politicians/religious leaders.
 Answer with JSON only: {"kind":"person"|"nick"|"skip","joke":"..."}`;
 

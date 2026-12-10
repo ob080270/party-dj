@@ -178,7 +178,9 @@ export class PartyRoom extends DurableObject {
     // a batch that the station never confirmed goes back to the queue after 5 min
     st.greetQ.forEach((q) => { if (q.status === "sent" && now - (q.sentAt || 0) > 300000) q.status = "pending"; });
     if (!st.greetOn) { this.reply(ws, { type: "greet", reqId, clips: [], reason: "off" }); return; }
-    const batch = st.greetQ.filter((q) => q.status === "pending" && st.guests[q.id]).slice(0, 8);
+    // wait for the language model (nickname check) — up to 25 s after registration; no rush, quality first
+    const ready = (q) => { const g = st.guests[q.id]; return g && (g.kind || now - (g.at || q.at || 0) > 25000); };
+    const batch = st.greetQ.filter((q) => q.status === "pending" && ready(q)).slice(0, 8);
     if (!batch.length) { this.reply(ws, { type: "greet", reqId, clips: [] }); return; }
     batch.forEach((q) => { q.status = "sent"; q.sentAt = now; });
     await this.save();
