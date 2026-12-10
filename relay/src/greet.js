@@ -52,8 +52,6 @@ const MANY = {
 // guests: [{ name, joke }] of one language -> text of one clip
 export function greetingText(guests, lang, n) {
   const names = guests.map((g) => g.name);
-  // a single guest with a nickname joke: the joke already welcomes the character — no template in front of it
-  if (guests.length === 1 && guests[0].joke) return guests[0].joke;
   const base = names.length === 1 ? pick(ONE[lang], n)(names[0]) : pick(MANY[lang], n)(joinNames(names, lang));
   const jokes = guests.map((g) => g.joke).filter(Boolean).slice(0, 2);
   return [base].concat(jokes).join(" ");
