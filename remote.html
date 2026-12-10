@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · пульт v2</title>
+<title>AI-DJ · пульт v3</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3; --accent:#ff9f1c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -40,13 +40,18 @@
   .sbtn { border:0; border-radius:10px; padding:9px 10px; font-size:14px; font-weight:600; background:#2b313d; color:var(--text); touch-action:manipulation; white-space:nowrap; }
   .clipbtn { display:block; width:100%; text-align:left; border:0; border-radius:12px; padding:14px; margin:6px 0; font-size:16px; font-weight:600; background:#2b313d; color:var(--text); touch-action:manipulation; }
   .clipbtn.playing { background:#4a2f5e; }
+  .gl { font-size:15px; margin:4px 0; word-break:break-word; }
+  .err { color:#ff9b9b; font-size:13px; margin:4px 0; word-break:break-word; }
+  .testrow { display:flex; gap:6px; margin-top:8px; }
+  .testrow input, .testrow select { font-size:16px; padding:9px; border-radius:10px; border:1px solid var(--line); background:#0f1115; color:var(--text); }
+  .testrow input { flex:1; min-width:0; }
   #log { white-space:pre-wrap; font:12px/1.45 ui-monospace, Menlo, monospace; color:#c9cfdb; max-height:220px; overflow:auto; margin:8px 0 0; }
 </style>
 </head>
 <body>
 <header>
   <h1>Пульт</h1>
-  <div class="sub">AI-DJ · пульт v2 · Алекс и Мия</div>
+  <div class="sub">AI-DJ · пульт v3 · Алекс и Мия · гости</div>
 </header>
 
 <section>
@@ -74,6 +79,28 @@
     <button id="hello" class="btn">📶 Проверить связь</button>
   </div>
   <div id="feedback" class="muted"></div>
+</section>
+
+<section>
+  <h2>Гости и приветствия</h2>
+  <div class="gl" id="gInfo">—</div>
+  <div class="gl" id="gWait"></div>
+  <div class="err" id="gErr"></div>
+  <button id="gToggle" class="btn">👋 Приветствия: …</button>
+  <div class="testrow">
+    <input id="tName" type="text" placeholder="Имя для пробы" value="Оксана">
+    <select id="tLang"><option value="ru">RU</option><option value="ua">UA</option><option value="de">DE</option></select>
+    <button id="tGo" class="sbtn">Проба</button>
+  </div>
+  <div class="muted" id="gTest" style="margin-top:6px"></div>
+</section>
+
+<section>
+  <h2>Заказы гостей</h2>
+  <div class="gl" id="oInfo">—</div>
+  <ul id="oList" class="list"></ul>
+  <button id="oToggle" class="btn">🎁 Заказы: …</button>
+  <button id="oReset" class="btn">🧹 Сбросить гостей и заказы (перед вечеринкой)</button>
 </section>
 
 <section>
@@ -194,6 +221,16 @@
     if (m.type === 'hello') { setStation(!!m.stationOnline); if (m.lastStatus && m.stationOnline) showStatus(m.lastStatus); return; }
     if (m.type === 'presence') { setStation(!!m.stationOnline); log(m.stationOnline ? 'Аудиостанция подключилась' : 'Аудиостанция отключилась'); return; }
     if (m.type === 'status') { setStation(true); showStatus(m); return; }
+    if (m.type === 'greetState') { showGreet(m); return; }
+    if (m.type === 'orders') { showOrders(m); return; }
+    if (m.type === 'guestJoined') { log('👤 Новый гость: ' + m.name); return; }
+    if (m.type === 'guestOrdered') { log('🎁 ' + m.name + ' заказал(а): ' + m.title); return; }
+    if (m.type === 'orderPlaying') { feedback('🎁 Звучит заказ: ' + (m.names || []).join(', '), false); log('🎁 Звучит заказ: ' + pretty(m.file) + ' — ' + (m.names || []).join(', ')); return; }
+    if (m.type === 'greetTestResult') {
+      $('gTest').textContent = m.ok ? '✓ ' + (m.kind === 'nick' ? 'ник с шуткой' : m.kind === 'skip' ? 'ник пропущен бы' : 'имя') + ' (' + m.by + '): ' + m.text : '✗ ' + m.error;
+      log(m.ok ? '🧪 Проба приветствия: ' + m.text : '🧪 Проба не удалась: ' + m.error);
+      return;
+    }
     if (m.type === 'ack') {
       if (!m.delivered) { feedback('Аудиостанция не на связи — команда не дошла', true); log('Команда не доставлена: аудиостанции нет'); }
       return;
@@ -230,6 +267,34 @@
   $('voice').addEventListener('click', function () { cmd(status && status.voice ? 'stopclip' : 'voice'); });
   $('stop').addEventListener('click', function () { cmd(status && status.state === 'stopped' ? 'play' : 'stop'); });
   $('hello').addEventListener('click', function () { cmd('hello'); });
+
+  var greetOn = true, ordersOn = true;
+  function showGreet(g) {
+    greetOn = !!g.on;
+    $('gInfo').textContent = 'Гостей зарегистрировано: ' + g.guests + (g.info ? ' · голос: ' + g.info : '');
+    var w = g.pending.filter(function (p) { return p.status === 'pending' || p.status === 'sent'; });
+    $('gWait').textContent = w.length ? 'Ждут приветствия: ' + w.map(function (p) { return p.name + ' (' + p.lang.toUpperCase() + (p.kind === 'nick' ? ', ник' : '') + ')'; }).join(', ') : 'Все гости поприветствованы';
+    $('gErr').textContent = g.error ? '⚠ ' + g.error : '';
+    $('gToggle').textContent = greetOn ? '👋 Приветствия: ВКЛ — нажмите, чтобы выключить' : '👋 Приветствия: ВЫКЛ — нажмите, чтобы включить';
+  }
+  function showOrders(o) {
+    ordersOn = !!o.enabled;
+    $('oInfo').textContent = (o.danceBlock ? 'Идёт танцблок — заказы ждут. ' : '') + 'Можно заказать песен: ' + o.orderable.length + ' · в очереди: ' + o.queue.length;
+    var ul = $('oList'); ul.innerHTML = '';
+    o.queue.forEach(function (q, i) {
+      var li = document.createElement('li');
+      var nm = document.createElement('span'); nm.className = 'nm';
+      nm.textContent = (i + 1) + '. ' + q.title + ' — ' + q.names.join(', ') + ' (' + q.votes + ')';
+      var b = document.createElement('button'); b.className = 'sbtn'; b.textContent = 'Убрать';
+      b.addEventListener('click', function () { if (confirm('Убрать заказ «' + q.title + '»?')) cmd('ordersDrop', { file: q.file }); });
+      li.appendChild(nm); li.appendChild(b); ul.appendChild(li);
+    });
+    $('oToggle').textContent = ordersOn ? '🎁 Заказы: ВКЛ — нажмите, чтобы приостановить' : '🎁 Заказы: ВЫКЛ — нажмите, чтобы включить';
+  }
+  $('gToggle').addEventListener('click', function () { cmd('greetEnable', { on: !greetOn }); });
+  $('oToggle').addEventListener('click', function () { cmd('ordersEnable', { on: !ordersOn }); });
+  $('oReset').addEventListener('click', function () { if (confirm('Удалить всех гостей, заказы и очередь приветствий? Делайте это перед вечеринкой, после тестов.')) cmd('ordersReset'); });
+  $('tGo').addEventListener('click', function () { $('gTest').textContent = 'Готовлю пробу… (несколько секунд)'; cmd('greetTest', { name: $('tName').value, lang: $('tLang').value }); });
 
   function pretty(s) { return String(s).replace(/\.[A-Za-z0-9]{2,4}$/, '').replace(/_/g, ' '); }
   var lastClipsKey = '', lastTracksKey = '';

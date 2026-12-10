@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7.4.1</title>
+<title>AI-DJ · аудиостанция v7.5</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7.4.1 · программа вечера (Program.txt) + пульт</div>
+  <div class="sub">AI-DJ · v7.5 · программа вечера + гости (приветствия, заказы)</div>
 </header>
 
 <section id="linkbox">
@@ -187,6 +187,8 @@
   var jingleFile = null, outroKeys = {}, outroDone = {}, outroCount = 0;
   var pendingNow = null, preloaded = null, PRELOAD_SEC = 10;
   // v7.4: программа вечера из Program.txt (папка «Ведущие»)
+  // v7.5: гости — заказы и приветствия (через посредника v3)
+  var ordersQ = [], greetPending = null, greetAskedSeq = -1, trackSeq = 0, greetPlaying = false;
   var progText = null, progFileName = null, prog = null, progPos = -1, curXf = null, loopPos = -1, introPrefix = {};
   var pre = [], afterOpening = false, curSpecial = false, manualMode = false, lastMF = -1, outroTimer = null;
   var ctx, mix, master, limiterNode, musicBus, voiceBus, decks = [], mode = 'stream';
@@ -681,8 +683,16 @@
       cur = 1 - cur; stats.tracks++; skipCount = 0;
       if (!special) {
         idx = next; if (cat(f) === 'MF') lastMF = next;
-        if (prog) { var pp = progIndexOfTrack(next); if (pp >= 0 && progPos < prog.length - 1) { progPos = pp; curXf = prog[pp].xf; } else curXf = null; }
+        if (prog && !opts.order) { var pp = progIndexOfTrack(next); if (pp >= 0 && progPos < prog.length - 1) { progPos = pp; curXf = prog[pp].xf; } else curXf = null; }
+        if (opts.order) { curXf = null; ordersQ = ordersQ.filter(function (o) { return o.file !== f.name; }); log('🎁 Заказ гостя: «' + f.name + '» — ' + (opts.order.names || []).join(', ')); }
+        trackSeq++;
+        link.send({ type: 'track', seq: trackSeq, file: f.name, order: !!opts.order, dance: cat(f) === 'MD' });
+        if (greetPending && !greetPlaying && greetAllowedFor(f) && reason.indexOf('продолжение') < 0 && !curVoice) {
+          var gp = greetPending; greetPending = null;
+          setTimeout(function () { playGreeting(gp); }, 1200);
+        }
       }
+      if (fromActive && from.fileName && isOrd(from.fileName) && from.fileName !== f.name) link.send({ type: 'played', file: from.fileName, title: songTitle(from.fileName) });
       updateTitles();
       log('▶ «' + f.name + '» (' + fmt(to.dur()) + ')');
       setTimeout(function () { if (from !== decks[cur]) from.stop(); setBusy(false); }, X * 1000 + 300);
@@ -816,6 +826,19 @@
     if (outroCount > 0) for (var i = 0; i < musicFiles.length; i++) if (cat(musicFiles[i]) === 'UD') return i;
     return firstIdx;
   }
+  function fileIdx(name) { for (var i = 0; i < musicFiles.length; i++) if (musicFiles[i].name === name) return i; return -1; }
+  function isOrd(name) { return /_ord(\.[^.]+)?$/i.test(name || ''); }
+  function songTitle(name) { return prettyName(String(name).replace(/^[A-Za-z]{2}\d{2}[ _]/, '')).replace(/ ?Ord$/i, '').trim(); }
+  function nextProgIsMD() { var nx = prog && prog[progPos + 1]; return !!(nx && nx.i !== undefined && cat(musicFiles[nx.i]) === 'MD'); }
+  // заказ можно вставить, если не идёт танцблок (текущий MD и следующий по программе тоже MD) и не звучит реплика-шаг программы
+  function orderAllowed() {
+    if (onOpening || (prog && curSpecial)) return false;
+    var nowF = !curSpecial && idx >= 0 ? musicFiles[idx] : null;
+    if (nowF && cat(nowF) === 'MD' && nextProgIsMD()) return false;
+    return true;
+  }
+  // приветствие можно дать на переходе к песне f: не в начало танцблока, не на трек-диалог, не поверх подводки
+  function greetAllowedFor(f) { return !!f && cat(f) !== 'MD' && !/_intro/i.test(f.name) && !findIntroFor(f); }
   function plan() {
     var n = musicFiles.length;
     if (!n) return null;
@@ -824,6 +847,10 @@
     var now = !curSpecial && idx >= 0 && idx < n ? musicFiles[idx] : null, oc = findOutroFor(now);
     if (oc && !outroDone[oc.name]) return { i: bgIndex(), outro: oc };
     if (queued !== null && queued < n) return { i: queued, q: true };
+    if (ordersQ.length && orderAllowed()) {
+      var oi = fileIdx(ordersQ[0].file);
+      if (oi >= 0) return { i: oi, order: ordersQ[0] };
+    }
     var j, k;
     if (prog) {
       var nx = prog[progPos + 1];
@@ -857,6 +884,7 @@
     if (p.file) { pre.shift(); return crossfadeTo(0, reason, 0.6, { file: p.file }); }
     var fade = curSpecial ? 1.5 : (prog && curXf ? curXf : undefined);
     if (p.loop !== undefined) loopPos = p.loop;
+    if (p.order) return crossfadeTo(p.i, 'заказ гостя (' + (p.order.names || []).join(', ') + ')', fade, { order: p.order });
     if (p.opening) afterOpening = false;
     if (p.q) queued = null;
     if (p.outro) { outroDone[p.outro.name] = true; outroCount++; return crossfadeTo(p.i, reason + ' → фон для диалога', fade, { outro: p.outro }); }
@@ -981,6 +1009,11 @@
     var np = prog ? plan() : null;
     var tail = curSpecial ? 0.35 : (np && np.file ? Math.min(curXf || 1.5, 1.5) : (curXf || settings.xfade)) + 0.3;  // джингл и самопрезентация звучат до конца
     if (!preloaded && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + PRELOAD_SEC) preloadNext();
+    if (greetAskedSeq !== trackSeq && !greetPending && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + 15) {
+      var gpn = np || plan();
+      greetAskedSeq = trackSeq;
+      if (gpn && !gpn.file && gpn.i !== undefined && greetAllowedFor(musicFiles[gpn.i])) link.send({ type: 'greetReq', reqId: 'g' + trackSeq });
+    }
     if (d.ended()) { if (!curSpecial) log('Трек закончился раньше перехода', 'warn'); advance('автопереход'); }
     else if (isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail) advance('автопереход');
   }, 250);
@@ -1057,7 +1090,47 @@
     if (st !== lastLinkState) { log('Связь с посредником: ' + t[1], st === 'online' ? '' : 'warn'); lastLinkState = st; }
     if (st === 'online') sendStatus();
   });
+  function b64ToAb(b64) {
+    var bin = atob(b64), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u.buffer;
+  }
+  // приветствие: несколько клипов подряд (по языкам), потом подтверждение посреднику
+  function playGreeting(g) {
+    if (!running || stopped) { if (!g.test) greetPending = g; return; }
+    greetPlaying = true;
+    var k = 0, stamp = Date.now();
+    function nextClip() {
+      if (k >= g.clips.length || stopped) {
+        greetPlaying = false;
+        if (!g.test) link.send({ type: 'greetDone', ids: g.ids });
+        return;
+      }
+      var c = g.clips[k++], ab = b64ToAb(c.b64);
+      var pseudo = { name: 'приветствие-' + stamp + '-' + k, arrayBuffer: function () { return Promise.resolve(ab.slice(0)); } };
+      playClip(pseudo, (g.test ? 'проба приветствия' : 'приветствие') + ' (' + (c.names || []).join(', ') + ', ' + c.lang + ', ' + c.voice + ')').then(function () {
+        var s0 = curVoice;
+        log('   «' + c.text + '»');
+        var w = setInterval(function () { if (curVoice !== s0) { clearInterval(w); nextClip(); } }, 200);
+      }, function (e) { log('Приветствие: ' + e.message, 'err'); nextClip(); });
+    }
+    nextClip();
+  }
   function onRelayMessage(m) {
+    if (m.type === 'orders') {
+      ordersQ = m.queue || [];
+      if (ordersQ.length) log('📝 Очередь заказов: ' + ordersQ.map(function (o) { return songTitle(o.file) + ' (' + o.votes + ')'; }).join(', '));
+      updateTitles(); return;
+    }
+    if (m.type === 'greet') {
+      if (m.error) { log('Приветствие не готово: ' + m.error, 'warn'); return; }
+      if (!m.clips || !m.clips.length) return;
+      var g = { clips: m.clips, ids: [].concat.apply([], m.clips.map(function (c) { return c.ids || []; })), test: !!m.test };
+      if (g.test) { log('🧪 Проба приветствия (' + (m.kind || '') + ', ' + (m.by || '') + ')'); playGreeting(g); return; }
+      greetPending = g;
+      log('👋 Приветствие готово: ' + m.clips.map(function (c) { return (c.names || []).join(', '); }).join(' · ') + ' — прозвучит на ближайшем подходящем переходе');
+      return;
+    }
     if (m.type === 'hello') { $('linkInfo').textContent = m.remotes ? 'пультов на связи: ' + m.remotes : ''; return; }
     if (m.type !== 'cmd') return;
     function reply(ok, info) { link.send({ type: 'result', id: m.id, cmd: m.cmd, ok: ok, info: info }); }
@@ -1101,7 +1174,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7.4.1', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '7.5', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1128,7 +1201,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7.4.1\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v7.5\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1141,7 +1214,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7.4.1) · ' + navigator.userAgent);
+  log('Страница загружена (v7.5) · ' + navigator.userAgent);
 })();
 </script>
 </body>

@@ -1,8 +1,9 @@
-// AI-DJ relay v2: пульт (remote) -> команды -> аудиостанция (station); станция -> статус -> пульты;
-// гости (guest) -> заказы песен -> очередь заказов -> станция и пульты.
-// Ключи ROOM_KEY (станция, пульт) и GUEST_KEY (гости) — секреты Cloudflare
-// (npx wrangler secret put ROOM_KEY / GUEST_KEY), не в коде.
+// AI-DJ relay v3: пульт (remote) -> команды -> аудиостанция (station); станция -> статус -> пульты;
+// гости (guest) -> заказы песен -> очередь заказов -> станция и пульты;
+// гости -> приветствия: (языковая модель для ников) + ElevenLabs -> аудио на станцию.
+// Секреты Cloudflare (не в коде): ROOM_KEY, GUEST_KEY, ELEVENLABS_KEY, OPENAI_KEY, ANTHROPIC_KEY.
 import { DurableObject } from "cloudflare:workers";
+import { key, classifyName, greetingText, tts } from "./greet.js";
 
 const TEXT = { "content-type": "text/plain; charset=utf-8", "access-control-allow-origin": "*" };
 
@@ -15,15 +16,15 @@ const NAME_MAX = 30;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/") return new Response("AI-DJ relay v2 ok", { headers: TEXT });
+    if (url.pathname === "/") return new Response("AI-DJ relay v3 ok", { headers: TEXT });
     if (url.pathname !== "/ws") return new Response("Not found", { status: 404, headers: TEXT });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426, headers: TEXT });
     const role = url.searchParams.get("role");
-    const key = url.searchParams.get("key");
+    const k = (url.searchParams.get("key") || "").trim();
     if (role === "station" || role === "remote") {
-      if (!env.ROOM_KEY || key !== env.ROOM_KEY) return new Response("Forbidden", { status: 403, headers: TEXT });
+      if (!key(env.ROOM_KEY) || k !== key(env.ROOM_KEY)) return new Response("Forbidden", { status: 403, headers: TEXT });
     } else if (role === "guest") {
-      if (!env.GUEST_KEY || key !== env.GUEST_KEY) return new Response("Forbidden", { status: 403, headers: TEXT });
+      if (!key(env.GUEST_KEY) || k !== key(env.GUEST_KEY)) return new Response("Forbidden", { status: 403, headers: TEXT });
     } else {
       return new Response("Bad role", { status: 400, headers: TEXT });
     }
@@ -60,6 +61,11 @@ export class PartyRoom extends DurableObject {
       seq: s.seq || 0,              // номер текущей песни на станции (растёт с каждой песней)
       danceBlock: !!s.danceBlock,   // сейчас танцевальный блок (заказы ждут)
       enabled: s.enabled !== false, // заказы включены (администратор может выключить)
+      greetQ: s.greetQ || [],       // [{ id: guestId, at, status: "pending"|"sent", sentAt }]
+      greetOn: s.greetOn !== false, // приветствия включены
+      greetN: s.greetN || 0,        // счётчик для чередования ведущих и шаблонов
+      greetErr: s.greetErr || "",   // последняя ошибка приветствий (для пульта)
+      greetInfo: s.greetInfo || "", // последняя удачная генерация (модель, настройки)
     };
     return this.st;
   }
@@ -121,6 +127,93 @@ export class PartyRoom extends DurableObject {
     for (const w of this.ctx.getWebSockets("guest")) this.sendGuestState(w);
   }
 
+  // ---------- приветствия ----------
+  greetState() {
+    const st = this.st;
+    const pending = st.greetQ.map((q) => {
+      const g = st.guests[q.id] || {};
+      return { name: g.name || "?", lang: g.lang || "ru", kind: g.kind || "?", status: q.status };
+    });
+    return { type: "greetState", on: st.greetOn, pending, error: st.greetErr, info: st.greetInfo, guests: Object.keys(st.guests).length, at: Date.now() };
+  }
+  pushGreetState() { this.broadcast("remote", this.greetState()); }
+
+  // language model decides: ordinary name / nickname with a joke / skip
+  async prepareGuest(id) {
+    await this.load();
+    const g = this.st.guests[id];
+    if (!g) return;
+    const res = await classifyName(this.env, g.greetName || g.name, g.lang || "ru");
+    await this.load();
+    const g2 = this.st.guests[id];
+    if (!g2) return;
+    g2.kind = res.kind; g2.joke = res.joke || ""; g2.by = res.by;
+    if (res.kind === "skip") this.st.greetQ = this.st.greetQ.filter((q) => q.id !== id);
+    if (res.errors && res.errors.length && (this.env.OPENAI_KEY || this.env.ANTHROPIC_KEY)) this.st.greetErr = "Модель: " + res.errors.join("; ");
+    await this.save();
+    this.pushGreetState();
+  }
+
+  // build clips for guests of one language group -> [{ text, b64, voice, ids }]
+  async makeClips(list) {
+    const st = this.st, clips = [];
+    const order = ["ua", "ru", "de"];
+    for (const lang of order) {
+      const group = list.filter((x) => (x.lang || "ru") === lang);
+      if (!group.length) continue;
+      const n = st.greetN++;
+      const voice = lang === "de" ? "mia" : (n % 2 ? "alex" : "mia");
+      const text = greetingText(group.map((g) => ({ name: g.name, joke: g.joke })), lang, n);
+      const a = await tts(this.env, text, voice, lang);
+      clips.push({ text, b64: a.b64, voice, lang, ids: group.map((g) => g.id), names: group.map((g) => g.name) });
+      st.greetInfo = `${a.model}, ${a.settings}`;
+      if (clips.length >= 3) break;
+    }
+    return clips;
+  }
+
+  async serveGreeting(ws, reqId) {
+    await this.load();
+    const st = this.st, now = Date.now();
+    // a batch that the station never confirmed goes back to the queue after 5 min
+    st.greetQ.forEach((q) => { if (q.status === "sent" && now - (q.sentAt || 0) > 300000) q.status = "pending"; });
+    if (!st.greetOn) { this.reply(ws, { type: "greet", reqId, clips: [], reason: "off" }); return; }
+    const batch = st.greetQ.filter((q) => q.status === "pending" && st.guests[q.id]).slice(0, 8);
+    if (!batch.length) { this.reply(ws, { type: "greet", reqId, clips: [] }); return; }
+    batch.forEach((q) => { q.status = "sent"; q.sentAt = now; });
+    await this.save();
+    const list = batch.map((q) => { const g = st.guests[q.id]; return { id: q.id, name: g.greetName || g.name, lang: g.lang, joke: g.kind === "nick" ? g.joke : "" }; });
+    try {
+      const clips = await this.makeClips(list);
+      st.greetErr = "";
+      await this.save();
+      this.reply(ws, { type: "greet", reqId, clips });
+    } catch (e) {
+      batch.forEach((q) => { q.status = "pending"; });
+      st.greetErr = String(e.message || e);
+      await this.save();
+      this.reply(ws, { type: "greet", reqId, clips: [], error: st.greetErr });
+    }
+    this.pushGreetState();
+  }
+
+  async testGreeting(name, lang) {
+    await this.load();
+    const res = await classifyName(this.env, name, lang);
+    try {
+      const clips = await this.makeClips([{ id: "test", name, lang, joke: res.kind === "nick" ? res.joke : "" }]);
+      this.st.greetErr = res.errors && res.errors.length ? "Модель: " + res.errors.join("; ") : "";
+      await this.save();
+      this.broadcast("station", { type: "greet", reqId: "test", test: true, clips, kind: res.kind, by: res.by });
+      this.broadcast("remote", { type: "greetTestResult", ok: true, kind: res.kind, by: res.by, text: clips.map((c) => c.text).join(" | ") });
+    } catch (e) {
+      this.st.greetErr = String(e.message || e);
+      await this.save();
+      this.broadcast("remote", { type: "greetTestResult", ok: false, error: this.st.greetErr });
+    }
+    this.pushGreetState();
+  }
+
   // ---------- соединения ----------
   async fetch(request) {
     const role = new URL(request.url).searchParams.get("role");
@@ -134,6 +227,7 @@ export class PartyRoom extends DurableObject {
       const lastStatus = (await this.ctx.storage.get("lastStatus")) || null;
       server.send(JSON.stringify({ type: "hello", stationOnline: this.online("station") > 0, lastStatus }));
       server.send(JSON.stringify(this.publicState()));
+      server.send(JSON.stringify(this.greetState()));
     } else if (role === "station") {
       server.send(JSON.stringify({ type: "hello", remotes: this.online("remote") }));
       server.send(JSON.stringify(this.publicState()));
@@ -170,13 +264,29 @@ export class PartyRoom extends DurableObject {
     if (role === "remote" && msg.type === "cmd") {
       const cmd = String(msg.cmd || "").slice(0, 40);
       // команды заказов выполняет сам посредник
+      if (cmd === "greetEnable" || cmd === "greetClear" || cmd === "greetTest") {
+        await this.load();
+        if (cmd === "greetEnable") this.st.greetOn = !!(msg.args && msg.args.on);
+        if (cmd === "greetClear") this.st.greetQ = [];
+        await this.save();
+        this.pushGreetState();
+        this.reply(ws, { type: "ack", id: msg.id || null, delivered: 1 });
+        if (cmd === "greetTest") {
+          const a = msg.args || {};
+          const name = cleanName(a.name) || "Оксана", lang = ["ru", "ua", "de"].includes(a.lang) ? a.lang : "ru";
+          const job = this.testGreeting(name, lang);
+          if (this.ctx.waitUntil) this.ctx.waitUntil(job);
+        }
+        return;
+      }
       if (cmd === "ordersEnable" || cmd === "ordersDrop" || cmd === "ordersReset") {
         await this.load();
         if (cmd === "ordersEnable") this.st.enabled = !!(msg.args && msg.args.on);
         if (cmd === "ordersDrop") { const f = msg.args && msg.args.file; this.st.queue = this.st.queue.filter((r) => r.file !== f); }
-        if (cmd === "ordersReset") { this.st.queue = []; this.st.orderable = {}; this.st.guests = {}; this.st.seq = 0; this.st.danceBlock = false; }
+        if (cmd === "ordersReset") { this.st.queue = []; this.st.orderable = {}; this.st.guests = {}; this.st.seq = 0; this.st.danceBlock = false; this.st.greetQ = []; this.st.greetErr = ""; }
         await this.save();
         this.pushOrders();
+        this.pushGreetState();
         this.reply(ws, { type: "ack", id: msg.id || null, delivered: 1 });
         return;
       }
@@ -191,6 +301,20 @@ export class PartyRoom extends DurableObject {
         const out = { ...msg, at: Date.now() };
         if (msg.type === "status") await this.ctx.storage.put("lastStatus", out);
         this.broadcast("remote", out);
+        return;
+      }
+      if (msg.type === "greetReq") {
+        const job = this.serveGreeting(ws, String(msg.reqId || ""));
+        if (this.ctx.waitUntil) this.ctx.waitUntil(job);
+        return;
+      }
+      if (msg.type === "greetDone") {
+        await this.load();
+        const ids = Array.isArray(msg.ids) ? msg.ids : [];
+        this.st.greetQ = this.st.greetQ.filter((q) => !ids.includes(q.id));
+        ids.forEach((id) => { if (this.st.guests[id]) this.st.guests[id].greeted = Date.now(); });
+        await this.save();
+        this.pushGreetState();
         return;
       }
       if (msg.type === "track") {
@@ -225,10 +349,12 @@ export class PartyRoom extends DurableObject {
       await this.load();
       const st = this.st;
       if (msg.type === "join") {
-        // { guestId?, name, confirm? }
+        // { guestId?, name, lang?, confirm? }
         const name = cleanName(msg.name);
+        const lang = ["ru", "ua", "de"].includes(msg.lang) ? msg.lang : "ru";
         let id = typeof msg.guestId === "string" ? msg.guestId.slice(0, 40) : "";
         if (id && st.guests[id]) {
+          if (["ru", "ua", "de"].includes(msg.lang)) { st.guests[id].lang = msg.lang; await this.save(); }
           att.guestId = id; ws.serializeAttachment(att);
           this.reply(ws, { type: "joined", guestId: id, name: st.guests[id].name, restored: true });
           this.sendGuestState(ws);
@@ -254,12 +380,16 @@ export class PartyRoom extends DurableObject {
           finalName = name + " " + n;
         }
         id = id || ("g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-        st.guests[id] = { name: finalName, at: Date.now() };
+        st.guests[id] = { name: finalName, greetName: name, lang, at: Date.now() };
+        st.greetQ.push({ id, at: Date.now(), status: "pending" });
         await this.save();
         att.guestId = id; ws.serializeAttachment(att);
         this.reply(ws, { type: "joined", guestId: id, name: finalName, restored: false });
         this.broadcast("remote", { type: "guestJoined", name: finalName });
         this.sendGuestState(ws);
+        this.pushGreetState();
+        const job = this.prepareGuest(id);
+        if (this.ctx.waitUntil) this.ctx.waitUntil(job);
         return;
       }
 

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Alex &amp; Mia · AI Party DJ</title>
+<style>
+  :root { --bg:#120c1f; --card:#1e1533; --line:#33285a; --txt:#f4f1ff; --mut:#a99fca; --acc:#ffcf4a; --acc2:#ff5c8a; --ok:#53d18c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; background:radial-gradient(circle at 50% -20%, #3a1f6b 0, var(--bg) 60%); color:var(--txt); min-height:100vh; }
+  main { max-width:520px; margin:0 auto; padding:18px 16px 40px; }
+  h1 { font-size:24px; margin:6px 0 2px; text-align:center; letter-spacing:.3px; }
+  h1 span { color:var(--acc); }
+  .sub { text-align:center; color:var(--mut); font-size:14px; margin-bottom:14px; }
+  .langs { display:flex; gap:8px; justify-content:center; margin:6px 0 16px; }
+  .langs button { flex:0 0 auto; min-width:64px; padding:8px 12px; border-radius:20px; border:1px solid var(--line); background:transparent; color:var(--txt); font-size:15px; }
+  .langs button.on { background:var(--acc); color:#1b1230; border-color:var(--acc); font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin:12px 0; }
+  .card h2 { font-size:17px; margin:0 0 10px; }
+  input[type=text] { width:100%; font-size:18px; padding:12px; border-radius:12px; border:1px solid var(--line); background:#0f0a1b; color:var(--txt); }
+  .btn { display:block; width:100%; margin-top:10px; padding:13px; font-size:17px; font-weight:600; border:0; border-radius:12px; background:var(--acc); color:#1b1230; }
+  .btn.sec { background:transparent; color:var(--txt); border:1px solid var(--line); font-weight:500; }
+  .btn:disabled { opacity:.5; }
+  .row { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .row .t { flex:1; min-width:0; }
+  .row .t b { display:block; overflow:hidden; text-overflow:ellipsis; }
+  .row .t small { color:var(--mut); }
+  .pill { flex:0 0 auto; padding:8px 12px; border-radius:18px; border:0; font-size:14px; font-weight:600; background:var(--acc2); color:#fff; }
+  .pill.vote { background:var(--acc); color:#1b1230; }
+  .pill.done { background:transparent; color:var(--ok); border:1px solid var(--ok); }
+  .pill:disabled { opacity:.45; }
+  .note { color:var(--mut); font-size:14px; }
+  .msg { min-height:20px; margin-top:8px; font-size:14px; color:var(--acc); }
+  .hello { font-size:20px; text-align:center; margin:4px 0; }
+  .status { text-align:center; font-size:12px; color:var(--mut); margin-top:18px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#777; margin-right:6px; vertical-align:middle; }
+  .dot.on { background:var(--ok); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎄 <span>Alex &amp; Mia</span> · AI Party DJ</h1>
+  <div class="sub" id="tagline"></div>
+  <div class="langs" id="langs">
+    <button data-l="ua">UA</button><button data-l="ru">RU</button><button data-l="de">DE</button>
+  </div>
+
+  <section class="card" id="joinCard" hidden>
+    <h2 id="tJoin"></h2>
+    <input type="text" id="name" maxlength="30" autocomplete="given-name">
+    <div class="note" id="tLangHint" style="margin-top:8px"></div>
+    <button class="btn" id="joinBtn"></button>
+    <div class="msg" id="joinMsg"></div>
+  </section>
+
+  <section class="card" id="sameCard" hidden>
+    <h2 id="tSame"></h2>
+    <button class="btn" id="sameYes"></button>
+    <button class="btn sec" id="sameNo"></button>
+  </section>
+
+  <div id="mainArea" hidden>
+    <div class="hello" id="hello"></div>
+    <section class="card">
+      <h2 id="tOrder"></h2>
+      <div class="note" id="orderNote"></div>
+      <div id="orderList"></div>
+      <div class="msg" id="orderMsg"></div>
+    </section>
+    <section class="card">
+      <h2 id="tQueue"></h2>
+      <div id="queueList"></div>
+    </section>
+  </div>
+
+  <div class="status"><span class="dot" id="dot"></span><span id="statusTxt"></span></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var RELAY = 'wss://party-dj-relay.ob080270.workers.dev/ws';
+  var T = {
+    ru: { tagline: 'Новогодняя вечеринка · ведущие Алекс и Мия', join: 'Как вас зовут?', hint: 'Ведущие поприветствуют вас по имени — на выбранном языке.', go: 'Войти', noName: 'Напишите имя', same: 'Это вы, {n}?', yes: 'Да, это я', no: 'Нет, я другой человек', hello: 'Привет, {n}! 🎉', order: 'Заказать песню', empty: 'Песни для заказа появятся по ходу вечера — те, что уже прозвучали.', note: 'Можно заказать одну песню. Когда она прозвучит — следующую.', dance: 'Сейчас танцевальный блок — заказы прозвучат после него.', off: 'Заказы сейчас приостановлены.', btnOrder: 'Заказать', btnVote: '+1, я тоже хочу', voted: '✓ ваш голос', recent: 'звучала недавно · через {m} мин', queue: 'Очередь заказов', qEmpty: 'Пока пусто — будьте первым!', votes: 'голосов: {v}', mine: 'ваш заказ', ordered: 'Заказано! Ждите — песня прозвучит в своё время 🎶', votedOk: 'Ваш голос учтён!', eLimit: 'У вас уже есть заказ. Когда он прозвучит — можно следующий.', eRecent: 'Эта песня звучала недавно — можно через {m} мин.', eFull: 'Очередь заполнена, попробуйте чуть позже.', eDis: 'Заказы сейчас приостановлены.', eOther: 'Не получилось, попробуйте ещё раз.', online: 'на связи', offline: 'нет связи — переподключаюсь…' },
+    ua: { tagline: 'Новорічна вечірка · ведучі Алекс і Мія', join: 'Як вас звати?', hint: 'Ведучі привітають вас на ім’я — обраною мовою.', go: 'Увійти', noName: 'Напишіть ім’я', same: 'Це ви, {n}?', yes: 'Так, це я', no: 'Ні, я інша людина', hello: 'Привіт, {n}! 🎉', order: 'Замовити пісню', empty: 'Пісні для замовлення з’являться протягом вечора — ті, що вже прозвучали.', note: 'Можна замовити одну пісню. Коли вона прозвучить — наступну.', dance: 'Зараз танцювальний блок — замовлення прозвучать після нього.', off: 'Замовлення зараз призупинені.', btnOrder: 'Замовити', btnVote: '+1, я теж хочу', voted: '✓ ваш голос', recent: 'звучала нещодавно · через {m} хв', queue: 'Черга замовлень', qEmpty: 'Поки порожньо — будьте першим!', votes: 'голосів: {v}', mine: 'ваше замовлення', ordered: 'Замовлено! Чекайте — пісня прозвучить свого часу 🎶', votedOk: 'Ваш голос враховано!', eLimit: 'У вас уже є замовлення. Коли воно прозвучить — можна наступне.', eRecent: 'Ця пісня звучала нещодавно — можна через {m} хв.', eFull: 'Черга заповнена, спробуйте трохи згодом.', eDis: 'Замовлення зараз призупинені.', eOther: 'Не вийшло, спробуйте ще раз.', online: 'на зв’язку', offline: 'немає зв’язку — перепідключаюсь…' },
+    de: { tagline: 'Weihnachts- und Silvesterparty · mit Alex und Mia', join: 'Wie heißt du?', hint: 'Die Moderatoren begrüßen dich mit Namen — in der gewählten Sprache.', go: 'Los geht’s', noName: 'Bitte Namen eingeben', same: 'Bist du {n}?', yes: 'Ja, das bin ich', no: 'Nein, ich bin jemand anderes', hello: 'Hallo, {n}! 🎉', order: 'Song wünschen', empty: 'Wunschsongs erscheinen im Laufe des Abends — die, die schon gelaufen sind.', note: 'Du kannst dir einen Song wünschen. Wenn er gespielt wurde — den nächsten.', dance: 'Gerade läuft ein Tanzblock — Wünsche kommen danach.', off: 'Wünsche sind gerade pausiert.', btnOrder: 'Wünschen', btnVote: '+1, ich auch', voted: '✓ deine Stimme', recent: 'lief gerade · in {m} Min.', queue: 'Wunschliste', qEmpty: 'Noch leer — sei der Erste!', votes: 'Stimmen: {v}', mine: 'dein Wunsch', ordered: 'Gewünscht! Der Song kommt bald 🎶', votedOk: 'Deine Stimme zählt!', eLimit: 'Du hast schon einen Wunsch offen. Danach geht der nächste.', eRecent: 'Dieser Song lief gerade — wieder in {m} Min.', eFull: 'Die Liste ist voll, versuch es gleich nochmal.', eDis: 'Wünsche sind gerade pausiert.', eOther: 'Hat nicht geklappt, bitte nochmal.', online: 'verbunden', offline: 'keine Verbindung — verbinde neu…' }
+  };
+  function $(id) { return document.getElementById(id); }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // ключ гостя приходит в QR-ссылке: guest.html#k=…
+  var hashKey = (location.hash.match(/k=([A-Za-z0-9]+)/) || [])[1];
+  if (hashKey) store('aidj_guest_key', hashKey);
+  var KEY = hashKey || store('aidj_guest_key') || '';
+
+  var nav = (navigator.language || 'ru').toLowerCase();
+  var lang = store('aidj_guest_lang') || (nav.indexOf('uk') === 0 ? 'ua' : nav.indexOf('de') === 0 ? 'de' : 'ru');
+  var guestId = store('aidj_guest_id') || '', myName = store('aidj_guest_name') || '', state = null, joined = false, pendingName = '';
+  function t(k, vars) { var s = (T[lang] || T.ru)[k] || k; if (vars) for (var v in vars) s = s.replace('{' + v + '}', vars[v]); return s; }
+
+  function applyLang() {
+    document.documentElement.lang = lang === 'ua' ? 'uk' : lang;
+    var bs = $('langs').querySelectorAll('button');
+    for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute('data-l') === lang ? 'on' : '';
+    $('tagline').textContent = t('tagline'); $('tJoin').textContent = t('join'); $('tLangHint').textContent = t('hint');
+    $('joinBtn').textContent = t('go'); $('sameYes').textContent = t('yes'); $('sameNo').textContent = t('no');
+    $('tOrder').textContent = t('order'); $('tQueue').textContent = t('queue');
+    $('tSame').textContent = t('same', { n: pendingName });
+    if (joined) $('hello').textContent = t('hello', { n: myName });
+    render(); showLink(linkOn);
+  }
+  $('langs').addEventListener('click', function (e) {
+    var l = e.target.getAttribute && e.target.getAttribute('data-l');
+    if (!l) return;
+    lang = l; store('aidj_guest_lang', l); applyLang();
+    if (joined) send({ type: 'join', guestId: guestId, lang: lang });
+  });
+
+  // ---------- связь ----------
+  var ws = null, linkOn = false, retryT = null, pingT = null, pongT = null, retry = 0;
+  function connect() {
+    if (!KEY) { $('statusTxt').textContent = 'QR?'; return; }
+    try { ws = new WebSocket(RELAY + '?role=guest&room=party&key=' + encodeURIComponent(KEY)); } catch (e) { schedule(); return; }
+    ws.onopen = function () {
+      retry = 0; showLink(true);
+      pingT = setInterval(function () {
+        if (ws && ws.readyState === 1) { ws.send('ping'); clearTimeout(pongT); pongT = setTimeout(function () { try { ws.close(); } catch (e) {} }, 8000); }
+      }, 15000);
+      if (guestId) send({ type: 'join', guestId: guestId, lang: lang });
+      else showJoin();
+    };
+    ws.onmessage = function (e) {
+      if (e.data === 'pong') { clearTimeout(pongT); return; }
+      var m; try { m = JSON.parse(e.data); } catch (er) { return; }
+      onMsg(m);
+    };
+    ws.onclose = function () { clearInterval(pingT); clearTimeout(pongT); ws = null; showLink(false); schedule(); };
+    ws.onerror = function () {};
+  }
+  function schedule() { clearTimeout(retryT); retry = Math.min(retry + 1, 6); retryT = setTimeout(connect, 1000 * retry); }
+  function send(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }
+  function showLink(on) { linkOn = on; $('dot').className = 'dot' + (on ? ' on' : ''); $('statusTxt').textContent = on ? t('online') : t('offline'); }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !ws) { clearTimeout(retryT); connect(); } });
+
+  function showJoin() {
+    if (joined) return;
+    $('joinCard').hidden = false; $('sameCard').hidden = true; $('mainArea').hidden = true;
+    if (myName && !$('name').value) $('name').value = myName;
+  }
+  $('joinBtn').addEventListener('click', function () {
+    var n = $('name').value.replace(/\s+/g, ' ').trim();
+    if (!n) { $('joinMsg').textContent = t('noName'); return; }
+    pendingName = n; $('joinMsg').textContent = '';
+    send({ type: 'join', name: n, lang: lang });
+  });
+  $('name').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('joinBtn').click(); });
+  $('sameYes').addEventListener('click', function () { send({ type: 'join', name: pendingName, lang: lang, confirm: 'same' }); });
+  $('sameNo').addEventListener('click', function () { send({ type: 'join', name: pendingName, lang: lang, confirm: 'other' }); });
+
+  function onMsg(m) {
+    if (m.type === 'nameExists') { pendingName = m.name; $('tSame').textContent = t('same', { n: m.name }); $('joinCard').hidden = true; $('sameCard').hidden = false; return; }
+    if (m.type === 'joined') {
+      joined = true; guestId = m.guestId; myName = m.name;
+      store('aidj_guest_id', guestId); store('aidj_guest_name', myName);
+      $('joinCard').hidden = true; $('sameCard').hidden = true; $('mainArea').hidden = false;
+      $('hello').textContent = t('hello', { n: myName });
+      return;
+    }
+    if (m.type === 'orders') { state = m; render(); return; }
+    if (m.type === 'ok') { flash(m.code === 'ordered' ? t('ordered') : t('votedOk')); return; }
+    if (m.type === 'error') {
+      if (m.code === 'notJoined') { joined = false; guestId = ''; store('aidj_guest_id', ''); showJoin(); return; }
+      var map = { limit: 'eLimit', recent: 'eRecent', full: 'eFull', disabled: 'eDis' };
+      flash(t(map[m.code] || 'eOther', { m: m.minutes || '' }));
+    }
+  }
+  var flashT = null;
+  function flash(s) { $('orderMsg').textContent = s; clearTimeout(flashT); flashT = setTimeout(function () { $('orderMsg').textContent = ''; }, 6000); }
+
+  function render() {
+    if (!state || !joined) return;
+    var me = state.me || {}, voted = me.voted || [], active = me.active;
+    $('orderNote').textContent = !state.enabled ? t('off') : state.danceBlock ? t('dance') : t('note');
+    var ol = $('orderList'), html = '';
+    if (!state.orderable.length) html = '<div class="note">' + esc(t('empty')) + '</div>';
+    state.orderable.forEach(function (o) {
+      var btn;
+      if (o.queued) btn = voted.indexOf(o.file) >= 0 ? '<button class="pill done" disabled>' + esc(t('voted')) + '</button>' : '<button class="pill vote" data-v="' + esc(o.file) + '">' + esc(t('btnVote')) + '</button>';
+      else btn = '<button class="pill" data-o="' + esc(o.file) + '"' + (o.recentMin || active || !state.enabled ? ' disabled' : '') + '>' + esc(t('btnOrder')) + '</button>';
+      html += '<div class="row"><div class="t"><b>' + esc(o.title) + '</b>' + (o.recentMin ? '<small>' + esc(t('recent', { m: o.recentMin })) + '</small>' : '') + '</div>' + btn + '</div>';
+    });
+    ol.innerHTML = html;
+    var ql = $('queueList'); html = '';
+    if (!state.queue.length) html = '<div class="note">' + esc(t('qEmpty')) + '</div>';
+    state.queue.forEach(function (q, i) {
+      var mine = q.file === active, iv = voted.indexOf(q.file) >= 0;
+      var btn = iv ? '<button class="pill done" disabled>' + esc(t('voted')) + '</button>' : '<button class="pill vote" data-v="' + esc(q.file) + '">' + esc(t('btnVote')) + '</button>';
+      html += '<div class="row"><div class="t"><b>' + (i + 1) + '. ' + esc(q.title) + '</b><small>' + esc(q.names.join(', ')) + ' · ' + esc(t('votes', { v: q.votes })) + (mine ? ' · ' + esc(t('mine')) : '') + '</small></div>' + btn + '</div>';
+    });
+    ql.innerHTML = html;
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target;
+    if (!el || !el.getAttribute) return;
+    var o = el.getAttribute('data-o'), v = el.getAttribute('data-v');
+    if (o) send({ type: 'order', file: o });
+    if (v) send({ type: 'vote', file: v });
+  });
+
+  applyLang();
+  connect();
+})();
+</script>
+</body>
+</html>

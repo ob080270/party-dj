@@ -8,6 +8,16 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-10 (evening) — guests
+- **Relay v3** (`relay/`): guest greetings.
+  - A guest registers with a name and a language (UA / RU / DE); the relay queues a greeting.
+  - Optional language model (OpenAI, then Claude as fallback; keys `OPENAI_KEY`, `ANTHROPIC_KEY`) tells an ordinary name from a character nickname ("Baba Yaga", "Spider-Man") and writes one friendly joke; rude or political nicknames get no greeting. Without keys — template greetings.
+  - Text-to-speech with ElevenLabs (`ELEVENLABS_KEY`): Mia greets in German and alternates with Alex in Ukrainian/Russian; all guests who arrived during one song are greeted together, one clip per language. Model fallback `eleven_v4` → `eleven_v3` → `eleven_multilingual_v2`.
+  - Remote commands: greetings on/off, test greeting, reset guests and orders. All secrets are trimmed (Windows `echo` adds a line break).
+- **Station v7.5**: asks the relay for greetings ~15 s before a transition and plays them at the start of the next song (music ducked to 25 %); never at the start of a dance track, over a dialogue track or over a song intro — so dance blocks are never interrupted. Guest orders are inserted as the next song except inside a dance block; the program pointer is not moved by orders. Reports `track` / `played` (`…_Ord` songs become orderable after they have played).
+- **Guest page** `guest.html` (new): sign-in by name + language, "Is that you, Oksana?" recovery, list of orderable songs, request queue with "+1" votes; UI in UA / RU / DE. Opened from the QR code (`guest.html#k=…`).
+- **Remote v3**: guests and greetings panel (waiting list, errors, on/off, test greeting), guest orders panel (queue, remove, on/off, reset before the party).
+
 ## 2026-12-10
 - **Station v7.4.1**: after the program, the loop includes the opening Christmas songs (M0) as well as MF, starting from M001 — a reminder that it is a Christmas party.
 - **Station v7.4 — evening program from `Program.txt`**:
