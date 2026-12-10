@@ -1,0 +1,68 @@
+# Программа вечеринки 12.12.26 — AI Party DJ
+# Одна строка — один шаг. Первое слово — префикс песни из папки «Музыка» (M001, MD02 …)
+# или часть имени файла из папки «Ведущие» (TeamIntro, Jingle_TimeDancing).
+# «переход N» — переход ПОСЛЕ этого шага длится N секунд (по умолчанию — как на станции).
+# Всё после # — комментарий, станция его не читает.
+
+# Открытие
+TeamIntro            # JAM_TeamIntro: джингл + самопрезентация Алекса и Мии
+M001                 # Добрий вечір тобі
+M002                 # Last Christmas
+M003                 # All I Want for Christmas
+M004                 # Klingeling
+
+# Танцблок 1
+MD00                 # Open Party
+MD01                 # Porque Te Vas
+MD02 переход 1       # Chikita — вкусная концовка, короткий переход
+MD03                 # One Step Away
+
+# Музблок 2
+MF10                 # Paris Riviera Nights Velvet
+MF20                 # If I Pray
+
+# Танцблок 2
+Jingle_TimeDancing
+MD10                 # All Alone
+MD15                 # Whisper Love
+MD20                 # Old Times
+MD30                 # Bailando Sola
+
+# Медляки (подводка MS02_WWNRM_Intro из «Ведущих» звучит сама на переходе к MS02)
+MF25                 # диалог: весь женский вокал сегодня — Мия
+MS01                 # Where Blues Begins
+MS02                 # Who Was Never Really Mine
+
+# Музблок 3
+MF30                 # Lily Was Here
+MF40                 # Moliendo Café
+MF50                 # Uno Dos Tres
+MF60                 # Antillaise yé la la la
+
+# Танцблок 3
+Jingle_TimeDancing
+MD40                 # Синий иней
+MD50                 # Всё, что в жизни есть у меня
+MD60                 # JL Funny Dance
+MD70                 # Помнишь Modern Talking (подводка MD70_…_Intro — когда будет готова)
+
+# Медляки
+MS20                 # Любимая моя
+MS30                 # Sade
+
+# Музблок 4
+MF70                 # Mina Celentano
+MF80                 # Bei Mir Bist Du Schön
+MF85                 # Boat On The River
+MF90                 # El Talisman
+MF95                 # Sarah Connor — Just One Last Dance
+MF99                 # Cafe de Paris — прощальный диалог MF99_…_Intro звучит на её фоне
+
+# Танцблок 4
+MD80                 # Seed2
+MD82                 # Seed3
+MD84                 # Seed4
+MD90                 # Funky Guitar
+MD99                 # The Portal Psy
+
+# Дальше станция сама играет MF из этой программы по кругу (MF25 с диалогом пропускается)

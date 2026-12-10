@@ -8,6 +8,17 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-10
+- **Station v7.4 — evening program from `Program.txt`**:
+  - The running order of the whole evening is read from `Program.txt` in the hosts' folder: one step per line — a music file prefix (`M001`, `MD02` …) or part of a host clip name (`TeamIntro`, `Jingle_TimeDancing`). Blocks of different categories can now be interleaved freely.
+  - Per-step transition length: `MD02 переход 1` makes the transition after MD02 last 1 s.
+  - Host clips in the program (jingles) play on their own, to the end, between tracks.
+  - After the last step: the MF songs of the program on loop (dialogue tracks `…_Intro` are skipped).
+  - Remote overrides: a program song chosen with "Play next" / "Play now" moves the program to that point; any other song is an insert and the program resumes where it was.
+  - Song intros are bound by the 4-character prefix: `MS02_…_Intro` belongs to the song starting with `MS02` (the old name-based binding still works).
+  - Without `Program.txt` the station behaves as v7.3 (alphabetical order).
+- `Program.txt` for the party on 2026-12-12 (41 steps).
+
 ## 2026-12-09
 - **Station v7.3**:
   - The next track is opened on the idle deck ~10 s before the transition, so the iPhone 7 no longer opens the file at the moment of the crossfade (attempt to remove clicks at the start of transitions).
