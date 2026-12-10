@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · пульт v3.1</title>
+<title>AI-DJ · пульт v3.2</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3; --accent:#ff9f1c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -51,7 +51,7 @@
 <body>
 <header>
   <h1>Пульт</h1>
-  <div class="sub">AI-DJ · пульт v3.1 · Алекс и Мия · гости</div>
+  <div class="sub">AI-DJ · пульт v3.2 · Алекс и Мия · гости</div>
 </header>
 
 <section>
@@ -93,7 +93,7 @@
     <select id="tHost"><option value="alex">Алекс</option><option value="mia">Мия</option></select>
     <button id="tGo" class="sbtn">Проба</button>
   </div>
-  <div class="muted" id="gTest" style="margin-top:6px"></div>
+  <div class="muted" id="gTest" style="margin-top:6px;white-space:pre-line"></div>
 </section>
 
 <section>
@@ -228,7 +228,7 @@
     if (m.type === 'guestOrdered') { log('🎁 ' + m.name + ' заказал(а): ' + m.title); return; }
     if (m.type === 'orderPlaying') { feedback('🎁 Звучит заказ: ' + (m.names || []).join(', '), false); log('🎁 Звучит заказ: ' + pretty(m.file) + ' — ' + (m.names || []).join(', ')); return; }
     if (m.type === 'greetTestResult') {
-      $('gTest').textContent = m.ok ? '✓ ' + (m.kind === 'nick' ? 'ник с шуткой' : m.kind === 'skip' ? 'ник пропущен бы' : 'имя') + ' (' + (m.voice === 'mia' ? 'Мия' : 'Алекс') + ', ' + m.by + '): ' + m.text : '✗ ' + m.error;
+      $('gTest').textContent = m.ok ? '✓ ' + (m.kind === 'nick' ? 'ник с шуткой' : m.kind === 'skip' ? 'ник пропущен бы' : 'имя') + ' (' + (m.voice === 'mia' ? 'Мия' : 'Алекс') + ', ' + m.by + '): ' + m.text + (m.note ? '\n⚠ ' + m.note : '') : '✗ ' + m.error;
       log(m.ok ? '🧪 Проба приветствия: ' + m.text : '🧪 Проба не удалась: ' + m.error);
       return;
     }

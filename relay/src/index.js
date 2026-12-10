@@ -208,7 +208,7 @@ export class PartyRoom extends DurableObject {
       this.st.greetErr = res.errors && res.errors.length && (key(this.env.OPENAI_KEY) || key(this.env.ANTHROPIC_KEY)) ? "Модель: " + res.errors.join("; ") : "";
       await this.save();
       this.broadcast("station", { type: "greet", reqId: "test", test: true, clips, kind: res.kind, by: res.by });
-      this.broadcast("remote", { type: "greetTestResult", ok: true, kind: res.kind, by: res.by, voice, text: clips.map((c) => c.text).join(" | ") });
+      this.broadcast("remote", { type: "greetTestResult", ok: true, kind: res.kind, by: res.by, voice, note: (res.errors || []).join("; "), text: clips.map((c) => c.text).join(" | ") });
     } catch (e) {
       this.st.greetErr = String(e.message || e);
       await this.save();

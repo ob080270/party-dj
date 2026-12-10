@@ -105,13 +105,17 @@ async function askClaude(env, user) {
     headers: { "content-type": "application/json", "x-api-key": k, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
       model: key(env.ANTHROPIC_MODEL) || "claude-opus-5-5",
-      max_tokens: 200, system: SYSTEM,
+      max_tokens: 1024, system: SYSTEM,
       messages: [{ role: "user", content: user }],
     }),
   });
   if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const j = await r.json();
-  return parseJson(j.content && j.content[0] && j.content[0].text);
+  // newer models may put other blocks (e.g. thinking) before the text: take the text block
+  const t = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const res = parseJson(t);
+  if (!res) throw new Error(`Claude: no JSON (stop ${j.stop_reason}, blocks ${(j.content || []).map((b) => b.type).join(",")}): ${t.slice(0, 120)}`);
+  return res;
 }
 
 // -> { kind, joke, by } ; never throws (falls back to "person")
@@ -127,7 +131,7 @@ export async function classifyName(env, name, lang, host) {
   for (const [by, fn] of order) {
     try {
       const res = await withTimeout(fn(env, user), 15000);
-      if (res) return { ...res, by };
+      if (res) return { ...res, by, errors };
       errors.push(`${by}: bad answer`);
     } catch (e) { errors.push(`${by}: ${e.message}`); }
   }
