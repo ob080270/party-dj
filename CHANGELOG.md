@@ -9,6 +9,7 @@ A short history of what changed and when. Details are in the commit messages.
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
 ## 2026-12-10
+- **Station v7.4.1**: after the program, the loop includes the opening Christmas songs (M0) as well as MF, starting from M001 — a reminder that it is a Christmas party.
 - **Station v7.4 — evening program from `Program.txt`**:
   - The running order of the whole evening is read from `Program.txt` in the hosts' folder: one step per line — a music file prefix (`M001`, `MD02` …) or part of a host clip name (`TeamIntro`, `Jingle_TimeDancing`). Blocks of different categories can now be interleaved freely.
   - Per-step transition length: `MD02 переход 1` makes the transition after MD02 last 1 s.

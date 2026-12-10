@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7.4</title>
+<title>AI-DJ · аудиостанция v7.4.1</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7.4 · программа вечера (Program.txt) + пульт</div>
+  <div class="sub">AI-DJ · v7.4.1 · программа вечера (Program.txt) + пульт</div>
 </header>
 
 <section id="linkbox">
@@ -291,7 +291,7 @@
         log('  ' + (k + 1) + '. ' + (st.file ? '🎙 ' + st.file.name : musicFiles[st.i].name) + (st.xf ? ' · переход ' + st.xf + ' с' : ''));
       });
       bad.forEach(function (b) { log('  ⚠ строка ' + b + ' — файл не найден', 'warn'); });
-      log('После программы — фоновые MF из программы по кругу');
+      log('После программы — песни M0 и MF из программы по кругу, начиная с первой');
     }
     $('firstRow').hidden = true;
   }
@@ -306,7 +306,7 @@
     (prog || []).forEach(function (st) {
       if (st.i === undefined) return;
       var f = musicFiles[st.i];
-      if (cat(f) === 'MF' && !/_intro/i.test(f.name) && out.indexOf(st.i) < 0) out.push(st.i);
+      var c = cat(f); if ((c === 'MF' || c === 'M0') && !/_intro/i.test(f.name) && out.indexOf(st.i) < 0) out.push(st.i);
     });
     return out;
   }
@@ -1101,7 +1101,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7.4', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '7.4.1', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1128,7 +1128,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7.4\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v7.4.1\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1141,7 +1141,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7.4) · ' + navigator.userAgent);
+  log('Страница загружена (v7.4.1) · ' + navigator.userAgent);
 })();
 </script>
 </body>
