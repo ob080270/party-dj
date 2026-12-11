@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7.7</title>
+<title>AI-DJ · аудиостанция v7.8</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7.7 · программа вечера + гости (приветствия, заказы)</div>
+  <div class="sub">AI-DJ · v7.8 · программа вечера + гости (приветствия, заказы)</div>
 </header>
 
 <section id="linkbox">
@@ -273,7 +273,7 @@
   // Program.txt: одна строка — один шаг. Первое слово — префикс песни из «Музыки» (M001, MD02…)
   // или часть имени реплики из «Ведущих» (TeamIntro, Jingle_TimeDancing). «переход N» — переход после этого шага, N секунд.
   function buildProgram(verbose) {
-    prog = null;
+    prog = null; trimDb = {};
     if (progText === null || !musicFiles.length) return;
     var steps = [], bad = [];
     progText.split(/\r?\n/).forEach(function (raw, ln) {
@@ -286,6 +286,8 @@
       for (var j = 0; j < voiceFiles.length && !step; j++) if (norm(voiceFiles[j].name).indexOf(nt) >= 0) step = { file: voiceFiles[j] };
       if (!step) { bad.push((ln + 1) + ': ' + tok); return; }
       step.xf = xf; step.line = ln + 1;
+      var gm = line.match(/громкость\s*([+\-−]?\s*\d+(?:[.,]\d+)?)/i); // «громкость +2» — дБ для этого файла
+      if (gm) step.db = Math.max(-12, Math.min(6, parseFloat(gm[1].replace(/\s/g, '').replace('−', '-').replace(',', '.'))));
       var wm = line.match(/окна?\s+(.+)$/i);
       if (wm) {
         step.win = [];
@@ -298,10 +300,11 @@
     });
     if (!steps.length) { log('Программа «' + progFileName + '»: ни одна строка не найдена среди файлов — играю по алфавиту', 'warn'); return; }
     prog = steps;
+    steps.forEach(function (st) { if (st.db) trimDb[st.file ? st.file.name : musicFiles[st.i].name] = st.db; });
     if (verbose) {
       log('📋 Программа «' + progFileName + '»: шагов ' + steps.length + (bad.length ? ', не найдено ' + bad.length : ''));
       steps.forEach(function (st, k) {
-        log('  ' + (k + 1) + '. ' + (st.file ? '🎙 ' + st.file.name : musicFiles[st.i].name) + (st.xf ? ' · переход ' + st.xf + ' с' : '') +
+        log('  ' + (k + 1) + '. ' + (st.file ? '🎙 ' + st.file.name : musicFiles[st.i].name) + (st.xf ? ' · переход ' + st.xf + ' с' : '') + (st.db ? ' · громкость ' + (st.db > 0 ? '+' : '') + st.db + ' дБ' : '') +
             (st.win && st.win.length ? ' · окна для приветствий: ' + st.win.map(function (w) { return fmt(w[0]) + '–' + fmt(w[1]); }).join(', ') : ''));
       });
       bad.forEach(function (b) { log('  ⚠ строка ' + b + ' — файл не найден', 'warn'); });
@@ -501,16 +504,23 @@
   }
 
   // ---------- деки ----------
+  // per-file loudness from Program.txt («громкость +2»), applied on the deck before the crossfade gain
+  var trimDb = {};
+  function setTrim(d, name) {
+    var db = trimDb[name] || 0;
+    d.trim.gain.value = dbToGain(db);
+    if (db) log(d.name + ': громкость «' + name + '» ' + (db > 0 ? '+' : '') + db + ' дБ');
+  }
   function makeStreamDeck(n) {
     var el = new Audio();
     el.preload = 'auto';
     el.setAttribute('playsinline', '');
     var src = ctx.createMediaElementSource(el);
     var g = ctx.createGain(); g.gain.value = 0;
-    src.connect(g); g.connect(musicBus);
-    var d = { name: 'Дека ' + 'AB'[n], gain: g, el: el, url: null, active: false, stopping: false, startedAt: 0 };
+    var trim = ctx.createGain(); src.connect(g); g.connect(trim); trim.connect(musicBus);
+    var d = { name: 'Дека ' + 'AB'[n], gain: g, trim: trim, el: el, url: null, active: false, stopping: false, startedAt: 0 };
     d.load = function (file) {
-      d.stopping = false; d.fileName = file.name;
+      d.stopping = false; d.fileName = file.name; setTrim(d, file.name);
       if (d.url) URL.revokeObjectURL(d.url);
       d.url = URL.createObjectURL(file);
       el.src = d.url;
@@ -552,10 +562,11 @@
   }
 
   function makeBufferDeck(n) {
-    var g = ctx.createGain(); g.gain.value = 0; g.connect(musicBus);
-    var d = { name: 'Дека ' + 'AB'[n], gain: g, buf: null, node: null, t0: 0, active: false, done: false, startedAt: 0 };
+    var g = ctx.createGain(); g.gain.value = 0;
+    var trim = ctx.createGain(); g.connect(trim); trim.connect(musicBus);
+    var d = { name: 'Дека ' + 'AB'[n], gain: g, trim: trim, buf: null, node: null, t0: 0, active: false, done: false, startedAt: 0 };
     d.load = function (file) {
-      d.buf = null; d.fileName = file.name;
+      d.buf = null; d.fileName = file.name; setTrim(d, file.name);
       var t = performance.now();
       return decodeFile(file).then(function (b) {
         d.buf = b;
@@ -1230,7 +1241,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7.7', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '7.8', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1257,7 +1268,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7.7\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v7.8\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1270,7 +1281,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7.7) · ' + navigator.userAgent);
+  log('Страница загружена (v7.8) · ' + navigator.userAgent);
 })();
 </script>
 </body>

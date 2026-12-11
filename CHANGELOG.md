@@ -8,6 +8,10 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-11 (late night) — per-track loudness
+
+- station v7.8: `громкость +N` / `−N` (dB, −12…+6) on a Program.txt line sets that file's level via a trim gain on the deck, independent of crossfades. Program.txt: MD00 (opening of the dance block) +2 dB.
+
 ## 2026-12-11 (night) — fewer repeated jokes
 
 - relay: the last 12 jokes of the evening are sent to the model with "do not reuse these images or patterns"; the prompt asks for character-specific humour instead of generic party props (garlands, tree, snowflakes). Reset before the party clears the list.
