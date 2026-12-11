@@ -8,6 +8,11 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-11 (2:30) — dance blocks start clean
+
+- station v7.9: before a dance block (a jingle step, or the first MD after a non-MD song) the previous song plays to its very end and the next starts with no crossfade, so the opening jingle is not masked. Manual skips keep the normal crossfade.
+- Program.txt: Last Christmas (M002) +1 dB.
+
 ## 2026-12-11 (late night) — per-track loudness
 
 - station v7.8: `громкость +N` / `−N` (dB, −12…+6) on a Program.txt line sets that file's level via a trim gain on the deck, independent of crossfades. Program.txt: MD00 (opening of the dance block) +2 dB.

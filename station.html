@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7.8</title>
+<title>AI-DJ · аудиостанция v7.9</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7.8 · программа вечера + гости (приветствия, заказы)</div>
+  <div class="sub">AI-DJ · v7.9 · программа вечера + гости (приветствия, заказы)</div>
 </header>
 
 <section id="linkbox">
@@ -926,12 +926,21 @@
     });
     preloaded.promise.catch(function () {});
   }
+  // a dance block starts (jingle or the first MD after non-MD): the previous song plays to its very end, no crossfade
+  function startsBlock(p) {
+    if (!p || curSpecial) return false;
+    if (p.file) return /jingle/i.test(p.file.name);
+    var cf = decks && decks[cur] && decks[cur].fileName;
+    return p.i !== undefined && cat(musicFiles[p.i]) === 'MD' && !/^md/i.test(cf || '');
+  }
   function advance(reason) {
     var p = plan();
     if (!p) return;
-    if (p.file && p.ps !== undefined) { progPos = p.ps; var pf = curXf; curXf = p.xf; return crossfadeTo(0, reason, curSpecial ? 0.6 : Math.min(pf || 1.5, 1.5), { file: p.file }); }
+    var hard = reason === 'автопереход' && startsBlock(p);
+    if (hard) log('Начало танцблока: предыдущая песня доиграла до конца, без перехода');
+    if (p.file && p.ps !== undefined) { progPos = p.ps; var pf = curXf; curXf = p.xf; return crossfadeTo(0, reason, hard ? 0.05 : curSpecial ? 0.6 : Math.min(pf || 1.5, 1.5), { file: p.file }); }
     if (p.file) { pre.shift(); return crossfadeTo(0, reason, 0.6, { file: p.file }); }
-    var fade = curSpecial ? 1.5 : (prog && curXf ? curXf : undefined);
+    var fade = hard ? 0.05 : curSpecial ? 1.5 : (prog && curXf ? curXf : undefined);
     if (p.loop !== undefined) loopPos = p.loop;
     if (p.order) return crossfadeTo(p.i, 'заказ гостя (' + (p.order.names || []).join(', ') + ')', fade, { order: p.order });
     if (p.opening) afterOpening = false;
@@ -1055,8 +1064,8 @@
       '</b> · Подтормаживаний: <b>' + stats.lags + '</b>';
 
     if (stopped || busy || !d.active) return;
-    var np = prog ? plan() : null;
-    var tail = curSpecial ? 0.35 : (np && np.file ? Math.min(curXf || 1.5, 1.5) : (curXf || settings.xfade)) + 0.3;  // джингл и самопрезентация звучат до конца
+    var np = prog ? plan() : null, hardEnd = startsBlock(np || plan());
+    var tail = hardEnd ? 0.2 : curSpecial ? 0.35 : (np && np.file ? Math.min(curXf || 1.5, 1.5) : (curXf || settings.xfade)) + 0.3;  // джингл и самопрезентация звучат до конца
     if (!preloaded && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + PRELOAD_SEC) preloadNext();
     if (greetAskedSeq !== trackSeq && !greetPending && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + 15) {
       var gpn = np || plan();
@@ -1069,7 +1078,7 @@
       if (greetPending && gw.ok) { var gp2 = greetPending; greetPending = null; playGreeting(gp2, gw.fits); }
       else if (!greetPending && greetQueued > 0 && Date.now() - greetReqAt > 20000) { greetReqAt = Date.now(); link.send({ type: 'greetReq', reqId: 'w' + Date.now() }); }
     }
-    if (d.ended()) { if (!curSpecial) log('Трек закончился раньше перехода', 'warn'); advance('автопереход'); }
+    if (d.ended()) { if (!curSpecial && !hardEnd) log('Трек закончился раньше перехода', 'warn'); advance('автопереход'); }
     else if (isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail) advance('автопереход');
   }, 250);
 
@@ -1241,7 +1250,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7.8', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '7.9', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1268,7 +1277,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7.8\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v7.9\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1281,7 +1290,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7.8) · ' + navigator.userAgent);
+  log('Страница загружена (v7.9) · ' + navigator.userAgent);
 })();
 </script>
 </body>
