@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · пульт v3.2</title>
+<title>AI-DJ · пульт v3.3</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3; --accent:#ff9f1c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -51,7 +51,7 @@
 <body>
 <header>
   <h1>Пульт</h1>
-  <div class="sub">AI-DJ · пульт v3.2 · Алекс и Мия · гости</div>
+  <div class="sub">AI-DJ · пульт v3.3 · Алекс и Мия · гости</div>
 </header>
 
 <section>
@@ -100,6 +100,8 @@
   <h2>Заказы гостей</h2>
   <div class="gl" id="oInfo">—</div>
   <ul id="oList" class="list"></ul>
+  <button id="oOpen" class="btn">📣 Объявить и открыть заказы</button>
+  <div class="muted" id="oOpenInfo"></div>
   <button id="oToggle" class="btn">🎁 Заказы: …</button>
   <button id="oReset" class="btn">🧹 Сбросить гостей и заказы (перед вечеринкой)</button>
 </section>
@@ -290,11 +292,24 @@
       b.addEventListener('click', function () { if (confirm('Убрать заказ «' + q.title + '»?')) cmd('ordersDrop', { file: q.file }); });
       li.appendChild(nm); li.appendChild(b); ul.appendChild(li);
     });
+    $('oOpen').style.display = ordersOn ? 'none' : '';
+    var ac = announceClip(); $('oOpenInfo').textContent = ordersOn ? '' : (ac ? 'Объявление: «' + pretty(ac) + '»' : '⚠ Реплика-объявление (…SongRequests…) не найдена среди реплик станции');
     $('oToggle').textContent = ordersOn ? '🎁 Заказы: ВКЛ — нажмите, чтобы приостановить' : '🎁 Заказы: ВЫКЛ — нажмите, чтобы включить';
   }
   $('gToggle').addEventListener('click', function () { cmd('greetEnable', { on: !greetOn }); });
   $('oToggle').addEventListener('click', function () { cmd('ordersEnable', { on: !ordersOn }); });
-  $('oReset').addEventListener('click', function () { if (confirm('Удалить всех гостей, заказы и очередь приветствий? Делайте это перед вечеринкой, после тестов.')) cmd('ordersReset'); });
+  $('oReset').addEventListener('click', function () {
+    if (!confirm('Удалить всех гостей, заказы и очередь приветствий? Заказы будут закрыты до кнопки «Объявить и открыть заказы». Делайте это перед вечеринкой, после тестов.')) return;
+    cmd('ordersReset'); setTimeout(function () { cmd('ordersEnable', { on: false }); }, 400);
+  });
+  // v3.3: реплика-объявление (файл «…SongRequests…» в «Ведущих») + открыть заказы одной кнопкой
+  function announceClip() { var c = (status && status.clips) || []; for (var i = 0; i < c.length; i++) if (/songrequest/i.test(c[i])) return c[i]; return null; }
+  $('oOpen').addEventListener('click', function () {
+    var c = announceClip();
+    if (!confirm((c ? 'Включить объявление «' + pretty(c) + '» и открыть' : 'Объявление не найдено среди реплик. Просто открыть') + ' заказы для гостей?')) return;
+    if (c) cmd('clip', { name: c });
+    setTimeout(function () { cmd('ordersEnable', { on: true }); }, c ? 400 : 0);
+  });
   $('tGo').addEventListener('click', function () { $('gTest').textContent = 'Готовлю пробу… (несколько секунд)'; cmd('greetTest', { name: $('tName').value, lang: $('tLang').value, voice: $('tHost').value }); });
 
   function pretty(s) { return String(s).replace(/\.[A-Za-z0-9]{2,4}$/, '').replace(/_/g, ' '); }

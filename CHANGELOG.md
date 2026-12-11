@@ -8,6 +8,13 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-11 (13:45) — dance zones, jingle transitions, orders opened by the host
+
+- station v8.0: Program.txt markers `[танцы громкость +2]` … `[фон]` define a dance zone. Everything inside (slow songs, jingles, dialog tracks) counts as one dance block: guests see "dance block", orders never play inside it or right before it (so nothing slips in between the farewell MF99 and MD99). The zone gain is added to each file's own `громкость`; guest orders play with the file's own gain only. Without markers the old MD-prefix rules apply.
+- station v8.0: jingles. A manual skip into a jingle fades the song out over 1.2 s and starts the jingle clean. Leaving a jingle, the next song starts under its last words: the trailing silence of the jingle file is measured, the song starts (silence + N) s before the file ends and fades in over N s (`переход N` on the jingle line, default 1 s); the jingle itself is not faded.
+- remote v3.3: "Reset guests and orders" also closes orders. New button "Announce and open orders" plays the `…SongRequests…` line and opens orders.
+- guest page: while orders are closed it says they will open later and hides the song list (and the empty queue).
+
 ## 2026-12-11 (2:30) — dance blocks start clean
 
 - station v7.9: before a dance block (a jingle step, or the first MD after a non-MD song) the previous song plays to its very end and the next starts with no crossfade, so the opening jingle is not masked. Manual skips keep the normal crossfade.

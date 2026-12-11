@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v7.9</title>
+<title>AI-DJ · аудиостанция v8.0</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v7.9 · программа вечера + гости (приветствия, заказы)</div>
+  <div class="sub">AI-DJ · v8.0 · программа вечера + гости (приветствия, заказы)</div>
 </header>
 
 <section id="linkbox">
@@ -273,19 +273,29 @@
   // Program.txt: одна строка — один шаг. Первое слово — префикс песни из «Музыки» (M001, MD02…)
   // или часть имени реплики из «Ведущих» (TeamIntro, Jingle_TimeDancing). «переход N» — переход после этого шага, N секунд.
   function buildProgram(verbose) {
-    prog = null; trimDb = {};
+    prog = null; trimDb = {}; fileDb = {}; hasZones = false;
     if (progText === null || !musicFiles.length) return;
-    var steps = [], bad = [];
+    var steps = [], bad = [], zone = null, zdb = 0, mark = null;
     progText.split(/\r?\n/).forEach(function (raw, ln) {
       var line = raw.replace(/(#|\/\/).*$/, '').trim();
       if (!line) return;
+      // v8.0: «[танцы громкость +2]» … «[фон]» — границы танцблока и громкость всего блока
+      var zm = line.match(/^\[\s*(танц\S*|фон\S*)\s*(.*?)\s*\]?$/i);
+      if (zm) {
+        hasZones = true;
+        zone = /^танц/i.test(zm[1]) ? 'dance' : 'bg';
+        var zg = zm[2].match(/громкость\s*([+\-−]?\s*\d+(?:[.,]\d+)?)/i);
+        zdb = zg ? Math.max(-12, Math.min(6, parseFloat(zg[1].replace(/\s/g, '').replace('−', '-').replace(',', '.')))) : 0;
+        mark = '── ' + (zone === 'dance' ? '💃 танцблок' : '🎵 фон') + (zdb ? ', громкость блока ' + (zdb > 0 ? '+' : '') + zdb + ' дБ' : '');
+        return;
+      }
       var tok = line.split(/\s+/)[0], nt = norm(tok), step = null;
       var xm = line.match(/переход\s*([0-9]+(?:[.,][0-9]+)?)/i);
       var xf = xm ? Math.max(0.5, Math.min(12, parseFloat(xm[1].replace(',', '.')))) : null;
       for (var i = 0; i < musicFiles.length && !step; i++) if (norm(musicFiles[i].name).indexOf(nt) === 0) step = { i: i };
       for (var j = 0; j < voiceFiles.length && !step; j++) if (norm(voiceFiles[j].name).indexOf(nt) >= 0) step = { file: voiceFiles[j] };
       if (!step) { bad.push((ln + 1) + ': ' + tok); return; }
-      step.xf = xf; step.line = ln + 1;
+      step.xf = xf; step.line = ln + 1; step.zone = zone; step.zdb = zdb; step.mark = mark; mark = null;
       var gm = line.match(/громкость\s*([+\-−]?\s*\d+(?:[.,]\d+)?)/i); // «громкость +2» — дБ для этого файла
       if (gm) step.db = Math.max(-12, Math.min(6, parseFloat(gm[1].replace(/\s/g, '').replace('−', '-').replace(',', '.'))));
       var wm = line.match(/окна?\s+(.+)$/i);
@@ -300,10 +310,15 @@
     });
     if (!steps.length) { log('Программа «' + progFileName + '»: ни одна строка не найдена среди файлов — играю по алфавиту', 'warn'); return; }
     prog = steps;
-    steps.forEach(function (st) { if (st.db) trimDb[st.file ? st.file.name : musicFiles[st.i].name] = st.db; });
+    steps.forEach(function (st) {
+      var nm = st.file ? st.file.name : musicFiles[st.i].name;
+      if (st.db) fileDb[nm] = st.db;
+      if (st.db || st.zdb) trimDb[nm] = Math.max(-12, Math.min(8, (st.db || 0) + (st.zdb || 0)));
+    });
     if (verbose) {
       log('📋 Программа «' + progFileName + '»: шагов ' + steps.length + (bad.length ? ', не найдено ' + bad.length : ''));
       steps.forEach(function (st, k) {
+        if (st.mark) log('  ' + st.mark);
         log('  ' + (k + 1) + '. ' + (st.file ? '🎙 ' + st.file.name : musicFiles[st.i].name) + (st.xf ? ' · переход ' + st.xf + ' с' : '') + (st.db ? ' · громкость ' + (st.db > 0 ? '+' : '') + st.db + ' дБ' : '') +
             (st.win && st.win.length ? ' · окна для приветствий: ' + st.win.map(function (w) { return fmt(w[0]) + '–' + fmt(w[1]); }).join(', ') : ''));
       });
@@ -505,9 +520,10 @@
 
   // ---------- деки ----------
   // per-file loudness from Program.txt («громкость +2»), applied on the deck before the crossfade gain
-  var trimDb = {};
-  function setTrim(d, name) {
-    var db = trimDb[name] || 0;
+  // v8.0: trimDb = файл + блок; fileDb = только файл (для заказов гостей — они звучат вне танцблока)
+  var trimDb = {}, fileDb = {}, hasZones = false;
+  function setTrim(d, name, fileOnly) {
+    var db = (fileOnly ? fileDb[name] : trimDb[name]) || 0;
     d.trim.gain.value = dbToGain(db);
     if (db) log(d.name + ': громкость «' + name + '» ' + (db > 0 ? '+' : '') + db + ' дБ');
   }
@@ -686,6 +702,7 @@
       if (ms > 300) log('Подготовка трека заняла ' + ms + ' мс', ms > 2000 ? 'warn' : '');
       to.gain.gain.cancelScheduledValues(0);
       to.gain.gain.setValueAtTime(0, ctx.currentTime);
+      if (opts.order) setTrim(to, f.name, true);
       return to.start();
     }).then(function () {
       var fromActive = from.active;
@@ -706,15 +723,16 @@
         if (!manualMode && !prog) { manualMode = true; log('🕹 Дальше — ручной режим: треки выбираются с пульта; если ничего не выбрано — фоновые песни MF по порядку'); }
       }
       fadeIn(to.gain, X);
-      if (fromActive) fadeOut(from.gain, X);
+      if (fromActive && !opts.keepFrom) fadeOut(from.gain, X);
       cur = 1 - cur; stats.tracks++; skipCount = 0;
       if (!special) {
         idx = next; if (cat(f) === 'MF') lastMF = next;
         if (prog && !opts.order) { var pp = progIndexOfTrack(next); if (pp >= 0 && progPos < prog.length - 1) { progPos = pp; curXf = prog[pp].xf; } else curXf = null; }
         if (opts.order) { curXf = null; ordersQ = ordersQ.filter(function (o) { return o.file !== f.name; }); log('🎁 Заказ гостя: «' + f.name + '» — ' + (opts.order.names || []).join(', ')); }
         trackSeq++;
-        if (cat(f) === 'MD') danceStarted = true;
-        link.send({ type: 'track', seq: trackSeq, file: f.name, order: !!opts.order, dance: cat(f) === 'MD' });
+        var dnc = danceNow(f, opts);
+        if (dnc) danceStarted = true;
+        link.send({ type: 'track', seq: trackSeq, file: f.name, order: !!opts.order, dance: dnc });
         if (greetPending && !greetPlaying && greetAllowedFor(f) && reason.indexOf('продолжение') < 0 && !curVoice) {
           var gp = greetPending; greetPending = null;
           setTimeout(function () { playGreeting(gp); }, 1200);
@@ -723,7 +741,8 @@
       if (fromActive && from.fileName && isOrd(from.fileName) && from.fileName !== f.name) link.send({ type: 'played', file: from.fileName, title: songTitle(from.fileName) });
       updateTitles();
       log('▶ «' + f.name + '» (' + fmt(to.dur()) + ')');
-      setTimeout(function () { if (from !== decks[cur]) from.stop(); setBusy(false); }, X * 1000 + 300);
+      var rem = fromActive ? from.dur() - from.time() : 0, hold = opts.keepFrom && isFinite(rem) ? Math.max(X, Math.min(rem, 8)) : X;
+      setTimeout(function () { if (from !== decks[cur]) from.stop(); setBusy(false); }, hold * 1000 + 300);
     }).catch(function (e) {
       to.stop(); setBusy(false);
       if (e && e.cancelled) return;
@@ -861,10 +880,18 @@
   function fileIdx(name) { for (var i = 0; i < musicFiles.length; i++) if (musicFiles[i].name === name) return i; return -1; }
   function isOrd(name) { return /_ord(\.[^.]+)?$/i.test(name || ''); }
   function songTitle(name) { return prettyName(String(name).replace(/^[A-Za-z]{2}\d{2}[ _]/, '')).replace(/ ?Ord$/i, '').trim(); }
+  // идёт ли сейчас танцблок: с метками — шаг программы в зоне [танцы] (медляки внутри тоже), без меток — песня MD
+  function danceNow(f, opts) {
+    if (opts && opts.order) return false;
+    if (hasZones && prog) { var s = prog[progPos]; return !!(s && s.zone === 'dance' && s.i === idx); }
+    return cat(f) === 'MD';
+  }
   function nextProgIsMD() { var nx = prog && prog[progPos + 1]; return !!(nx && nx.i !== undefined && cat(musicFiles[nx.i]) === 'MD'); }
   // заказ можно вставить, если не идёт танцблок (текущий MD и следующий по программе тоже MD) и не звучит реплика-шаг программы
   function orderAllowed() {
     if (onOpening || (prog && curSpecial)) return false;
+    // v8.0: с метками [танцы]/[фон] — заказ не звучит внутри танцблока и прямо перед ним (в т. ч. между MF99 и MD99)
+    if (hasZones && prog) { var nz = prog[progPos + 1]; return !(nz && nz.zone === 'dance'); }
     var nowF = !curSpecial && idx >= 0 ? musicFiles[idx] : null;
     if (nowF && cat(nowF) === 'MD' && nextProgIsMD()) return false;
     return true;
@@ -933,20 +960,53 @@
     var cf = decks && decks[cur] && decks[cur].fileName;
     return p.i !== undefined && cat(musicFiles[p.i]) === 'MD' && !/^md/i.test(cf || '');
   }
+  function isJingle(f) { return !!f && /jingle/i.test(f.name || f); }
+  // v8.0: после джингла следующая песня входит под его последние слова: старт за (тишина в конце файла + N) с до конца, нарастание N с
+  // N — «переход N» в строке джингла в Program.txt, по умолчанию 1 с
+  var jingleTail = {};
+  function measureTail(file) {
+    if (!file || jingleTail[file.name] !== undefined) return;
+    jingleTail[file.name] = 0;
+    decodeFile(file).then(function (b) {
+      var thr = 0.01, last = 0; // −40 дБ
+      for (var c = 0; c < b.numberOfChannels; c++) {
+        var d = b.getChannelData(c);
+        for (var i = d.length - 1; i > last; i--) if (d[i] > thr || d[i] < -thr) { last = i; break; }
+      }
+      var t = Math.max(0, Math.min(5, b.duration - last / b.sampleRate));
+      jingleTail[file.name] = t;
+      log('Джингл «' + file.name + '»: тишина в конце ' + t.toFixed(2) + ' с — учту при переходе');
+    }, function (e) { log('Джингл: не удалось измерить тишину в конце — ' + e.message, 'warn'); });
+  }
+  function jingleOverlap() { return curXf || 1; }
   function advance(reason) {
     var p = plan();
     if (!p) return;
     var hard = reason === 'автопереход' && startsBlock(p);
-    if (hard) log('Начало танцблока: предыдущая песня доиграла до конца, без перехода');
+    // ручной переход к джинглу: песня затихает, джингл начинается чисто, без наложения
+    if (!hard && p.file && isJingle(p.file) && !curSpecial && decks[cur] && decks[cur].active && !busy) {
+      log('Перед джинглом: песня затихает за 1,2 с, джингл без наложения');
+      setBusy(true); fadeOut(decks[cur].gain, 1.2);
+      setTimeout(function () { setBusy(false); if (!stopped) doAdvance(p, reason, true, true); }, 1300);
+      return;
+    }
+    doAdvance(p, reason, hard);
+  }
+  function doAdvance(p, reason, hard, faded) {
+    if (hard && !faded) log('Начало танцблока: предыдущая песня доиграла до конца, без перехода');
+    var fromJingle = curSpecial && isJingle(decks[cur] && decks[cur].fileName);
+    if (p.file && isJingle(p.file)) measureTail(p.file);
     if (p.file && p.ps !== undefined) { progPos = p.ps; var pf = curXf; curXf = p.xf; return crossfadeTo(0, reason, hard ? 0.05 : curSpecial ? 0.6 : Math.min(pf || 1.5, 1.5), { file: p.file }); }
     if (p.file) { pre.shift(); return crossfadeTo(0, reason, 0.6, { file: p.file }); }
-    var fade = hard ? 0.05 : curSpecial ? 1.5 : (prog && curXf ? curXf : undefined);
+    var fade = hard ? 0.05 : fromJingle ? jingleOverlap() : curSpecial ? 1.5 : (prog && curXf ? curXf : undefined);
     if (p.loop !== undefined) loopPos = p.loop;
-    if (p.order) return crossfadeTo(p.i, 'заказ гостя (' + (p.order.names || []).join(', ') + ')', fade, { order: p.order });
+    var kf = fromJingle && reason === 'автопереход'; // джингл договаривает на полной громкости, песня входит под него
+    if (kf) log('Джингл договаривает, песня входит под него за ' + fade + ' с');
+    if (p.order) return crossfadeTo(p.i, 'заказ гостя (' + (p.order.names || []).join(', ') + ')', fade, { order: p.order, keepFrom: kf });
     if (p.opening) afterOpening = false;
     if (p.q) queued = null;
-    if (p.outro) { outroDone[p.outro.name] = true; outroCount++; return crossfadeTo(p.i, reason + ' → фон для диалога', fade, { outro: p.outro }); }
-    crossfadeTo(p.i, reason, fade);
+    if (p.outro) { outroDone[p.outro.name] = true; outroCount++; return crossfadeTo(p.i, reason + ' → фон для диалога', fade, { outro: p.outro, keepFrom: kf }); }
+    crossfadeTo(p.i, reason, fade, kf ? { keepFrom: true } : undefined);
   }
   function nextName() {
     var p = plan();
@@ -1065,7 +1125,8 @@
 
     if (stopped || busy || !d.active) return;
     var np = prog ? plan() : null, hardEnd = startsBlock(np || plan());
-    var tail = hardEnd ? 0.2 : curSpecial ? 0.35 : (np && np.file ? Math.min(curXf || 1.5, 1.5) : (curXf || settings.xfade)) + 0.3;  // джингл и самопрезентация звучат до конца
+    var jn = curSpecial && isJingle(d.fileName);
+    var tail = hardEnd ? 0.2 : jn ? (jingleTail[d.fileName] || 0) + jingleOverlap() : curSpecial ? 0.35 : (np && np.file ? Math.min(curXf || 1.5, 1.5) : (curXf || settings.xfade)) + 0.3;  // джингл и самопрезентация звучат до конца
     if (!preloaded && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + PRELOAD_SEC) preloadNext();
     if (greetAskedSeq !== trackSeq && !greetPending && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + 15) {
       var gpn = np || plan();
@@ -1250,7 +1311,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '7.9', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '8.0', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1277,7 +1338,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v7.9\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v8.0\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1290,7 +1351,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v7.9) · ' + navigator.userAgent);
+  log('Страница загружена (v8.0) · ' + navigator.userAgent);
 })();
 </script>
 </body>
