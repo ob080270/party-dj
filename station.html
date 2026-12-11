@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v8.0</title>
+<title>AI-DJ · аудиостанция v8.1</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v8.0 · программа вечера + гости (приветствия, заказы)</div>
+  <div class="sub">AI-DJ · v8.1 · программа вечера + гости (приветствия, заказы)</div>
 </header>
 
 <section id="linkbox">
@@ -302,8 +302,9 @@
       if (wm) {
         step.win = [];
         wm[1].split(/[\s,;]+/).forEach(function (w) {
-          var mm = w.match(/^(\d+:\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)-(\d+:\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)$/);
-          if (mm) step.win.push([secOf(mm[1]), secOf(mm[2])]);
+          // «0:43-» — открытое окно (v8.1): приветствие начинается в первые 4 с после 0:43 и длится сколько нужно
+          var mm = w.match(/^(\d+:\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)-(\d+:\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)?$/);
+          if (mm) step.win.push([secOf(mm[1]), mm[2] ? secOf(mm[2]) : Infinity]);
         });
       }
       steps.push(step);
@@ -320,7 +321,7 @@
       steps.forEach(function (st, k) {
         if (st.mark) log('  ' + st.mark);
         log('  ' + (k + 1) + '. ' + (st.file ? '🎙 ' + st.file.name : musicFiles[st.i].name) + (st.xf ? ' · переход ' + st.xf + ' с' : '') + (st.db ? ' · громкость ' + (st.db > 0 ? '+' : '') + st.db + ' дБ' : '') +
-            (st.win && st.win.length ? ' · окна для приветствий: ' + st.win.map(function (w) { return fmt(w[0]) + '–' + fmt(w[1]); }).join(', ') : ''));
+            (st.win && st.win.length ? ' · окна для приветствий: ' + st.win.map(function (w) { return fmt(w[0]) + '–' + (isFinite(w[1]) ? fmt(w[1]) : '…'); }).join(', ') : ''));
       });
       bad.forEach(function (b) { log('  ⚠ строка ' + b + ' — файл не найден', 'warn'); });
       log('После программы — песни M0 и MF из программы по кругу, начиная с первой');
@@ -907,7 +908,8 @@
     if (stp && stp.win && stp.win.length) {
       for (var i = 0; i < stp.win.length; i++) {
         var w = stp.win[i];
-        if (pos >= w[0] && pos < w[1] - 1) { r.ok = true; r.fits = (function (end) { return function (dur) { return decks[cur].time() + dur + 0.3 <= end; }; })(w[1]); return r; }
+        var open = !isFinite(w[1]);
+        if (pos >= w[0] && pos < (open ? w[0] + 4 : w[1] - 1)) { r.ok = true; r.fits = open ? function () { return true; } : (function (end) { return function (dur) { return decks[cur].time() + dur + 0.3 <= end; }; })(w[1]); return r; }
         if (pos >= w[0] - 12 && pos < w[0]) r.soon = true;
       }
       return r;
@@ -1311,7 +1313,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '8.0', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '8.1', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1338,7 +1340,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v8.0\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v8.1\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1351,7 +1353,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v8.0) · ' + navigator.userAgent);
+  log('Страница загружена (v8.1) · ' + navigator.userAgent);
 })();
 </script>
 </body>

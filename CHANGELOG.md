@@ -8,6 +8,10 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-11 (15:00) — open greeting windows
+
+- station v8.1: a greeting window may be open-ended: `окна 0:43-` means a greeting may start within 4 s after 0:43 and lasts as long as it needs (several guests play one after another). Closed windows `A-B` work as before.
+
 ## 2026-12-11 (13:45) — dance zones, jingle transitions, orders opened by the host
 
 - station v8.0: Program.txt markers `[танцы громкость +2]` … `[фон]` define a dance zone. Everything inside (slow songs, jingles, dialog tracks) counts as one dance block: guests see "dance block", orders never play inside it or right before it (so nothing slips in between the farewell MF99 and MD99). The zone gain is added to each file's own `громкость`; guest orders play with the file's own gain only. Without markers the old MD-prefix rules apply.
