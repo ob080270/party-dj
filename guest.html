@@ -174,7 +174,8 @@
     if (m.type === 'orders') { state = m; render(); return; }
     if (m.type === 'ok') { flash(m.code === 'ordered' ? t('ordered') : t('votedOk')); return; }
     if (m.type === 'error') {
-      if (m.code === 'notJoined') { joined = false; guestId = ''; store('aidj_guest_id', ''); showJoin(); return; }
+      // notJoined / noName: посредник не знает этого гостя (например, после «Сбросить гостей») — снова форма входа, имя уже вписано
+      if (m.code === 'notJoined' || (m.code === 'noName' && !joined)) { joined = false; guestId = ''; store('aidj_guest_id', ''); showJoin(); return; }
       var map = { limit: 'eLimit', recent: 'eRecent', full: 'eFull', disabled: 'eDis' };
       flash(t(map[m.code] || 'eOther', { m: m.minutes || '' }));
     }
