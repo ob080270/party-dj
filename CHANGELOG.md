@@ -8,6 +8,10 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-11 (night) — fewer repeated jokes
+
+- relay: the last 12 jokes of the evening are sent to the model with "do not reuse these images or patterns"; the prompt asks for character-specific humour instead of generic party props (garlands, tree, snowflakes). Reset before the party clears the list.
+
 ## 2026-12-11 — greeting loudness, lighter audio
 
 - station v7.7: generated greetings play through their own gain, −2 dB vs recorded lines by default (slider «Приветствия гостей», 0…−8 dB).

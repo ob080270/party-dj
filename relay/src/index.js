@@ -67,6 +67,7 @@ export class PartyRoom extends DurableObject {
       greetErr: s.greetErr || "",   // последняя ошибка приветствий (для пульта)
       greetInfo: s.greetInfo || "", // последняя удачная генерация (модель, настройки)
       voiceN: s.voiceN || 0,        // чередование Алекс/Мия для UA/RU
+      recentJokes: s.recentJokes || [], // последние шутки вечера — модель не повторяет их образы
     };
     return this.st;
   }
@@ -144,11 +145,12 @@ export class PartyRoom extends DurableObject {
     await this.load();
     const g = this.st.guests[id];
     if (!g) return;
-    const res = await classifyName(this.env, g.greetName || g.name, g.lang || "ru", g.voice);
+    const res = await classifyName(this.env, g.greetName || g.name, g.lang || "ru", g.voice, this.st.recentJokes);
     await this.load();
     const g2 = this.st.guests[id];
     if (!g2) return;
     g2.kind = res.kind; g2.joke = res.joke || ""; g2.by = res.by;
+    if (g2.joke) this.st.recentJokes = this.st.recentJokes.concat(g2.joke).slice(-12);
     if (res.kind === "skip") this.st.greetQ = this.st.greetQ.filter((q) => q.id !== id);
     if (res.errors && res.errors.length && (key(this.env.OPENAI_KEY) || key(this.env.ANTHROPIC_KEY))) this.st.greetErr = "Модель: " + res.errors.join("; ");
     await this.save();
@@ -202,7 +204,8 @@ export class PartyRoom extends DurableObject {
 
   async testGreeting(name, lang, voice) {
     await this.load();
-    const res = await classifyName(this.env, name, lang, voice);
+    const res = await classifyName(this.env, name, lang, voice, this.st.recentJokes);
+    if (res.joke) { await this.load(); this.st.recentJokes = this.st.recentJokes.concat(res.joke).slice(-12); }
     try {
       const clips = await this.makeClips([{ id: "test", name, lang, voice, joke: res.kind === "nick" ? res.joke : "" }]);
       this.st.greetErr = res.errors && res.errors.length && (key(this.env.OPENAI_KEY) || key(this.env.ANTHROPIC_KEY)) ? "Модель: " + res.errors.join("; ") : "";
@@ -288,7 +291,7 @@ export class PartyRoom extends DurableObject {
         await this.load();
         if (cmd === "ordersEnable") this.st.enabled = !!(msg.args && msg.args.on);
         if (cmd === "ordersDrop") { const f = msg.args && msg.args.file; this.st.queue = this.st.queue.filter((r) => r.file !== f); }
-        if (cmd === "ordersReset") { this.st.queue = []; this.st.orderable = {}; this.st.guests = {}; this.st.seq = 0; this.st.danceBlock = false; this.st.greetQ = []; this.st.greetErr = ""; }
+        if (cmd === "ordersReset") { this.st.queue = []; this.st.orderable = {}; this.st.guests = {}; this.st.seq = 0; this.st.danceBlock = false; this.st.greetQ = []; this.st.greetErr = ""; this.st.recentJokes = []; }
         await this.save();
         this.pushOrders();
         this.pushGreetState();
