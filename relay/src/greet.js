@@ -80,7 +80,7 @@ function parseJson(text) {
   } catch (e) { return null; }
 }
 
-async function askOpenAI(env, user) {
+async function askOpenAI(env, user, system = SYSTEM, parse = parseJson) {
   const k = key(env.OPENAI_KEY);
   if (!k) throw new Error("no OPENAI_KEY");
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -88,16 +88,16 @@ async function askOpenAI(env, user) {
     headers: { "content-type": "application/json", authorization: `Bearer ${k}` },
     body: JSON.stringify({
       model: key(env.OPENAI_MODEL) || "gpt-6-luna",
-      messages: [{ role: "system", content: SYSTEM }, { role: "user", content: user }],
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
       response_format: { type: "json_object" },
     }),
   });
   if (!r.ok) throw new Error(`OpenAI ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const j = await r.json();
-  return parseJson(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
+  return parse(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
 }
 
-async function askClaude(env, user) {
+async function askClaude(env, user, system = SYSTEM, parse = parseJson, maxTokens = 1024) {
   const k = key(env.ANTHROPIC_KEY);
   if (!k) throw new Error("no ANTHROPIC_KEY");
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -105,7 +105,7 @@ async function askClaude(env, user) {
     headers: { "content-type": "application/json", "x-api-key": k, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
       model: key(env.ANTHROPIC_MODEL) || "claude-opus-5-5",
-      max_tokens: 1024, system: SYSTEM,
+      max_tokens: maxTokens, system,
       messages: [{ role: "user", content: user }],
     }),
   });
@@ -113,7 +113,7 @@ async function askClaude(env, user) {
   const j = await r.json();
   // newer models may put other blocks (e.g. thinking) before the text: take the text block
   const t = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
-  const res = parseJson(t);
+  const res = parse(t);
   if (!res) throw new Error(`Claude: no JSON (stop ${j.stop_reason}, blocks ${(j.content || []).map((b) => b.type).join(",")}): ${t.slice(0, 120)}`);
   return res;
 }
@@ -159,7 +159,8 @@ export async function tts(env, text, voice, lang) {
     // first try the working profile (stability 25 %, similarity 90 %), then the voice's stored settings
     const variants = [{ stability: 0.25, similarity_boost: 0.9 }, null];
     for (const vs of variants) {
-      const body = { text, model_id: model };
+      // audio tags like [laughing] work in v3/v4; the older model would read them aloud
+      const body = { text: model === "eleven_multilingual_v2" ? text.replace(/\[[^\]]*\]\s*/g, "") : text, model_id: model };
       if (model !== "eleven_multilingual_v2") body.language_code = LANG_CODE[lang] || undefined;
       if (vs) body.voice_settings = vs;
       const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICES[voice]}?output_format=mp3_44100_64`, {
@@ -174,4 +175,68 @@ export async function tts(env, text, voice, lang) {
     }
   }
   throw new Error(`ElevenLabs: ${last}`);
+}
+
+// ---------- announcements: producer's note -> short dialog of Alex and Mia ----------
+const DIALOG_SYSTEM = `You write short on-air lines for Alex and Mia, two AI hosts (DJs) of a Christmas and New Year party. Guests speak Ukrainian, Russian and German.
+
+Alex: 34, confident, charismatic, dry wit; responsible for the music. Running gag: he speaks three languages but "jokes only in one".
+Mia: 27, emotional, spontaneous, charming, a little mischievous and flirty ("only for work"); responsible for talking to guests; loves teasing Alex.
+
+The producer (the organizer, behind the scenes) sends a NOTE: what is happening now or what the hosts should say. Turn it into a short, lively exchange that sounds like real radio hosts, not a robot reading an announcement.
+
+Rules:
+- Keep every fact of the note exactly: names, times, numbers, places, requests. Never invent new facts, times, places, prizes or promises. If the note is vague, stay vague.
+- The essential information must be clear and come early; banter supports it, never buries it.
+- 2 to 6 lines, each one or two short sentences. The whole exchange is about 15-35 seconds of speech.
+- Every line is in exactly ONE language: never mix languages inside a line.
+- Ukrainian must be natural Ukrainian, not Russian with Ukrainian letters. German: natural, informal ("ihr"), short.
+- Never: politics; summing up the year; asking guests to sing in chorus (dancing is welcome); praising or discussing specific dishes (inviting to the table and joking about the aroma is fine); alcohol jokes unless the note is about a toast; jokes at a guest's expense (only kind words about guests).
+- Refer to the organizer only impersonally: "продюсер", "режиссёр", "звукорежиссёр", "за кулисами" (never "начальство", never a name unless the note gives one).
+- The hosts are young: they cannot personally remember anything before about 2000; earlier times only "as our parents told us".
+- A line may start with ONE ElevenLabs audio tag in square brackets, used sparingly: [excited], [laughing], [chuckling], [playful], [whispers], [warmly]. No other stage directions.
+
+Answer with JSON only: {"lines":[{"who":"alex"|"mia","lang":"ru"|"ua"|"de","text":"..."}]}`;
+
+const LANG_RULES = {
+  "ru+de": "Speak Russian. Then repeat the essential information briefly in German (one or two German lines).",
+  "ua+de": "Speak Ukrainian. Then repeat the essential information briefly in German (one or two German lines).",
+  ru: "Only Russian.", ua: "Only Ukrainian.", de: "Only German.",
+};
+const WHO_RULES = {
+  both: "Alex and Mia take turns. Mia usually says the German part, but a short German line from Alex is fine too.",
+  alex: "Only Alex speaks (1-3 lines), including any German part.",
+  mia: "Only Mia speaks (1-3 lines), including any German part.",
+};
+
+function parseDialog(text) {
+  const m = String(text || "").match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    const j = JSON.parse(m[0]);
+    const lines = (Array.isArray(j.lines) ? j.lines : [])
+      .map((l) => ({ who: l && l.who === "alex" ? "alex" : l && l.who === "mia" ? "mia" : "", lang: l && ["ru", "ua", "de"].includes(l.lang) ? l.lang : "", text: String((l && l.text) || "").trim().slice(0, 300) }))
+      .filter((l) => l.who && l.lang && l.text)
+      .slice(0, 8);
+    return lines.length ? { lines } : null;
+  } catch (e) { return null; }
+}
+
+// -> { lines, by, errors } ; lines empty if both models failed
+export async function writeDialog(env, note, langs, who, prev) {
+  if (key(env.LLM_MOCK)) return { lines: [{ who: "mia", lang: "ru", text: "[excited] (мок) " + note }, { who: "alex", lang: "de", text: "(mock) " + note }], by: "mock", errors: [] };
+  const lr = LANG_RULES[langs] || LANG_RULES["ru+de"], wr = WHO_RULES[who] || WHO_RULES.both;
+  let user = `Languages: ${lr}\nSpeakers: ${wr}\n\nNOTE from the producer:\n${note}`;
+  if (prev) user += `\n\nThe producer did not like this draft — write a clearly different variant (other jokes, other structure, same facts):\n${prev}`;
+  const pref = key(env.LLM_ANN) || "claude";
+  const order = pref === "openai" ? [["openai", askOpenAI, 30000], ["claude", askClaude, 40000]] : [["claude", askClaude, 40000], ["openai", askOpenAI, 30000]];
+  const errors = [];
+  for (const [by, fn, ms] of order) {
+    try {
+      const res = await withTimeout(fn(env, user, DIALOG_SYSTEM, parseDialog, 2000), ms);
+      if (res && res.lines && res.lines.length) return { lines: res.lines, by, errors };
+      errors.push(`${by}: bad answer`);
+    } catch (e) { errors.push(`${by}: ${e.message}`); }
+  }
+  return { lines: [], by: "", errors };
 }

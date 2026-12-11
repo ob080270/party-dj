@@ -1,9 +1,9 @@
-// AI-DJ relay v3: пульт (remote) -> команды -> аудиостанция (station); станция -> статус -> пульты;
+// AI-DJ relay v3.2: пульт (remote) -> команды -> аудиостанция (station); станция -> статус -> пульты;
 // гости (guest) -> заказы песен -> очередь заказов -> станция и пульты;
 // гости -> приветствия: (языковая модель для ников) + ElevenLabs -> аудио на станцию.
 // Секреты Cloudflare (не в коде): ROOM_KEY, GUEST_KEY, ELEVENLABS_KEY, OPENAI_KEY, ANTHROPIC_KEY.
 import { DurableObject } from "cloudflare:workers";
-import { key, classifyName, greetingText, tts } from "./greet.js";
+import { key, classifyName, greetingText, tts, writeDialog } from "./greet.js";
 
 const TEXT = { "content-type": "text/plain; charset=utf-8", "access-control-allow-origin": "*" };
 
@@ -16,7 +16,7 @@ const NAME_MAX = 30;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/") return new Response("AI-DJ relay v3 ok", { headers: TEXT });
+    if (url.pathname === "/") return new Response("AI-DJ relay v3.2 ok", { headers: TEXT });
     if (url.pathname !== "/ws") return new Response("Not found", { status: 404, headers: TEXT });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426, headers: TEXT });
     const role = url.searchParams.get("role");
@@ -36,6 +36,10 @@ export default {
 
 function cleanName(s) {
   return String(s || "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX);
+}
+// название песни: до 80 знаков (имена гостей — до 30)
+function cleanTitle(s) {
+  return String(s || "").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 function nameKey(s) {
   return cleanName(s).toLowerCase().replace(/ё/g, "е");
@@ -68,6 +72,7 @@ export class PartyRoom extends DurableObject {
       greetInfo: s.greetInfo || "", // последняя удачная генерация (модель, настройки)
       voiceN: s.voiceN || 0,        // чередование Алекс/Мия для UA/RU
       recentJokes: s.recentJokes || [], // последние шутки вечера — модель не повторяет их образы
+      now: s.now || null,           // v3.2: что звучит сейчас { title, at } — показывается гостям
     };
     return this.st;
   }
@@ -99,7 +104,7 @@ export class PartyRoom extends DurableObject {
       const left = o.lastPlayed ? Math.max(0, this.repeatMs - (now - o.lastPlayed)) : 0;
       return { file, title: o.title, recentMin: left ? Math.ceil(left / 60000) : 0, queued: inQueue.has(file) };
     }).sort((a, b) => a.title.localeCompare(b.title, "ru"));
-    return { type: "orders", queue: q, orderable: list, danceBlock: st.danceBlock, enabled: st.enabled, at: now };
+    return { type: "orders", queue: q, orderable: list, danceBlock: st.danceBlock, enabled: st.enabled, now: st.now, at: now };
   }
 
   // активная заявка гостя — заявка, которую он подал сам (первым) и которая ещё не прозвучала
@@ -220,6 +225,42 @@ export class PartyRoom extends DurableObject {
     this.pushGreetState();
   }
 
+  // ---------- объявления: записка продюсера -> диалог Алекса и Мии -> голос -> станция ----------
+  async annDraft(a) {
+    const note = String(a.note || "").trim().slice(0, 600);
+    const langs = ["ru+de", "ua+de", "ru", "ua", "de"].includes(a.langs) ? a.langs : "ru+de";
+    const who = ["both", "alex", "mia"].includes(a.who) ? a.who : "both";
+    const id = String(a.id || "").slice(0, 40);
+    if (!note) { this.broadcast("remote", { type: "annDraft", id, ok: false, error: "пустая записка" }); return; }
+    const res = await writeDialog(this.env, note, langs, who, String(a.prev || "").slice(0, 1500));
+    if (!res.lines.length) { this.broadcast("remote", { type: "annDraft", id, ok: false, error: "модель не ответила: " + res.errors.join("; ") }); return; }
+    this.broadcast("remote", { type: "annDraft", id, ok: true, lines: res.lines, by: res.by, note: res.errors.join("; ") });
+  }
+
+  async annSay(a) {
+    const id = String(a.id || "").slice(0, 40);
+    const lines = (Array.isArray(a.lines) ? a.lines : []).slice(0, 8)
+      .map((l) => ({ who: l && l.who === "alex" ? "alex" : "mia", lang: l && ["ru", "ua", "de"].includes(l.lang) ? l.lang : "ru", text: String((l && l.text) || "").trim().slice(0, 300) }))
+      .filter((l) => l.text);
+    const state = (o) => this.broadcast("remote", { type: "annState", id, ...o });
+    if (!lines.length) { state({ state: "error", error: "нет реплик" }); return; }
+    if (!this.online("station")) { state({ state: "error", error: "аудиостанция не на связи" }); return; }
+    try {
+      // озвучка по две реплики параллельно (у ElevenLabs Starter ограничено число одновременных запросов)
+      const clips = new Array(lines.length);
+      let info = "";
+      for (let i = 0; i < lines.length; i += 2) {
+        const part = lines.slice(i, i + 2);
+        const res = await Promise.all(part.map((l) => tts(this.env, l.text, l.who, l.lang)));
+        res.forEach((r, k) => { const l = part[k]; clips[i + k] = { b64: r.b64, voice: l.who, lang: l.lang, text: l.text }; info = `${r.model}, ${r.settings}`; });
+      }
+      this.broadcast("station", { type: "announce", id, clips });
+      state({ state: "sent", info });
+    } catch (e) {
+      state({ state: "error", error: String(e.message || e) });
+    }
+  }
+
   // ---------- соединения ----------
   async fetch(request) {
     const role = new URL(request.url).searchParams.get("role");
@@ -287,6 +328,14 @@ export class PartyRoom extends DurableObject {
         }
         return;
       }
+      if (cmd === "annDraft" || cmd === "annSay") {
+        this.reply(ws, { type: "ack", id: msg.id || null, delivered: 1 });
+        const a = msg.args || {};
+        if (cmd === "annSay") this.broadcast("remote", { type: "annState", id: String(a.id || "").slice(0, 40), state: "tts" });
+        const job = cmd === "annDraft" ? this.annDraft(a) : this.annSay(a);
+        if (this.ctx.waitUntil) this.ctx.waitUntil(job);
+        return;
+      }
       if (cmd === "ordersEnable" || cmd === "ordersDrop" || cmd === "ordersReset") {
         await this.load();
         if (cmd === "ordersEnable") this.st.enabled = !!(msg.args && msg.args.on);
@@ -311,6 +360,10 @@ export class PartyRoom extends DurableObject {
         this.broadcast("remote", out);
         return;
       }
+      if (msg.type === "annEvent") { // станция: объявление ждёт / звучит / прозвучало
+        this.broadcast("remote", { type: "annState", id: String(msg.id || "").slice(0, 40), state: String(msg.state || "").slice(0, 20), error: msg.error ? String(msg.error).slice(0, 200) : undefined });
+        return;
+      }
       if (msg.type === "greetReq") {
         const job = this.serveGreeting(ws, String(msg.reqId || ""));
         if (this.ctx.waitUntil) this.ctx.waitUntil(job);
@@ -331,6 +384,8 @@ export class PartyRoom extends DurableObject {
         const st = this.st;
         st.seq = Math.max(st.seq, Number(msg.seq) || st.seq + 1);
         st.danceBlock = !!msg.dance;
+        // «сейчас звучит» для гостей (трек-диалоги …_Intro не показываем)
+        st.now = msg.file && !/_intro/i.test(msg.file) ? { title: cleanTitle(msg.title || String(msg.file).replace(/\.[^.]+$/, "")) || "", at: Date.now() } : null;
         if (msg.order && msg.file) {
           const r = st.queue.find((x) => x.file === msg.file);
           st.queue = st.queue.filter((x) => x.file !== msg.file);
@@ -344,7 +399,7 @@ export class PartyRoom extends DurableObject {
         // песня _Ord доиграла (или прозвучала значимую часть) — становится доступной для заказа
         await this.load();
         if (msg.file) {
-          this.st.orderable[msg.file] = { title: cleanName(msg.title || msg.file).slice(0, 80) || msg.file, lastPlayed: Date.now() };
+          this.st.orderable[msg.file] = { title: cleanTitle(msg.title || msg.file) || msg.file, lastPlayed: Date.now() };
           await this.save();
           this.pushOrders();
         }

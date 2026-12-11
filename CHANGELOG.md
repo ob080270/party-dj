@@ -8,6 +8,16 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-11 (23:30) — new playlist, announcements from the remote, now playing for guests
+
+- Program.txt: the new playlist (opening +MF10/MF16, one dance block MD00…MD30, slow songs, background blocks, farewell MF99, MD99), with `[танцы]`/`[фон]` zones and greeting windows.
+- station v8.2: new Program.txt keywords — `до конца` (song plays to its end, next starts without a crossfade), `без приветствий` (no greetings on this song), `подводка Слово` (bind an intro from «Ведущие» to this song, e.g. after renaming MD70 → MF17). A window time without a dash (`8:19.1`) is an open window too.
+- station v8.2: greetings — with zones, after the dance block they play as soon as they are ready, anywhere in the background music (not over intros/dialogs, not on songs with windows — there only in the windows, not on `без приветствий` songs); no greeting on the transition into a song that has windows. An intro due while a greeting or announcement is speaking now waits for it (up to 25 s) instead of being skipped.
+- station v8.2: plays announcements from the remote: all lines are joined into one sound (same level as greetings); waits if another line is speaking.
+- relay v3.2: `annDraft` — the producer's note → a short Alex & Mia dialog (Claude first, OpenAI as fallback; languages RU+DE / UA+DE / RU / UA / DE; both hosts or one); `annSay` — ElevenLabs per line → station; status back to the remote. Guests get `now` (the song playing). Song titles are no longer cut to 30 characters.
+- remote v3.4: «📢 Объявление ведущим» — note, languages, hosts → draft (editable) → «🎙 В эфир» with status (voicing / sent / waiting / on air / done).
+- guest page: «🎵 Сейчас звучит: …».
+
 ## 2026-12-11 (15:00) — open greeting windows
 
 - station v8.1: a greeting window may be open-ended: `окна 0:43-` means a greeting may start within 4 s after 0:43 and lasts as long as it needs (several guests play one after another). Closed windows `A-B` work as before.

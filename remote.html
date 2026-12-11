@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · пульт v3.3</title>
+<title>AI-DJ · пульт v3.4</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3; --accent:#ff9f1c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -45,13 +45,16 @@
   .testrow { display:flex; gap:6px; margin-top:8px; }
   .testrow input, .testrow select { font-size:16px; padding:9px; border-radius:10px; border:1px solid var(--line); background:#0f1115; color:var(--text); }
   .testrow input { flex:1; min-width:0; }
+  .ann textarea { width:100%; font:16px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; padding:10px; border-radius:10px; border:1px solid var(--line); background:#0f1115; color:var(--text); resize:vertical; }
+  .ann select { font-size:16px; padding:9px; border-radius:10px; border:1px solid var(--line); background:#0f1115; color:var(--text); flex:1; }
+  #aStatus { min-height:20px; font-size:15px; margin:6px 0; white-space:pre-line; }
   #log { white-space:pre-wrap; font:12px/1.45 ui-monospace, Menlo, monospace; color:#c9cfdb; max-height:220px; overflow:auto; margin:8px 0 0; }
 </style>
 </head>
 <body>
 <header>
   <h1>Пульт</h1>
-  <div class="sub">AI-DJ · пульт v3.3 · Алекс и Мия · гости</div>
+  <div class="sub">AI-DJ · пульт v3.4 · Алекс и Мия · гости</div>
 </header>
 
 <section>
@@ -79,6 +82,23 @@
     <button id="hello" class="btn">📶 Проверить связь</button>
   </div>
   <div id="feedback" class="muted"></div>
+</section>
+
+<section class="ann">
+  <h2>📢 Объявление ведущим</h2>
+  <textarea id="aNote" rows="3" placeholder="Что происходит или что сказать. Например: через 10 минут горячее — просим всех к столу"></textarea>
+  <div class="testrow">
+    <select id="aLang"><option value="ru+de">RU + DE</option><option value="ua+de">UA + DE</option><option value="ru">только RU</option><option value="ua">только UA</option><option value="de">только DE</option></select>
+    <select id="aWho"><option value="both">Алекс и Мия</option><option value="mia">только Мия</option><option value="alex">только Алекс</option></select>
+  </div>
+  <button id="aDraft" class="btn">✍️ Написать диалог</button>
+  <div id="aStatus" class="muted"></div>
+  <div id="aBox" hidden>
+    <div class="label">Черновик — можно править. Строка: «Мия · RU: …» или «Алекс · DE: …»</div>
+    <textarea id="aText" rows="8"></textarea>
+    <button id="aSay" class="btn primary">🎙 В эфир</button>
+    <button id="aRedo" class="btn">🔄 Другой вариант</button>
+  </div>
 </section>
 
 <section>
@@ -229,6 +249,8 @@
     if (m.type === 'guestJoined') { log('👤 Новый гость: ' + m.name); return; }
     if (m.type === 'guestOrdered') { log('🎁 ' + m.name + ' заказал(а): ' + m.title); return; }
     if (m.type === 'orderPlaying') { feedback('🎁 Звучит заказ: ' + (m.names || []).join(', '), false); log('🎁 Звучит заказ: ' + pretty(m.file) + ' — ' + (m.names || []).join(', ')); return; }
+    if (m.type === 'annDraft') { annOnDraft(m); return; }
+    if (m.type === 'annState') { annOnState(m); return; }
     if (m.type === 'greetTestResult') {
       $('gTest').textContent = m.ok ? '✓ ' + (m.kind === 'nick' ? 'ник с шуткой' : m.kind === 'skip' ? 'ник пропущен бы' : 'имя') + ' (' + (m.voice === 'mia' ? 'Мия' : 'Алекс') + ', ' + m.by + '): ' + m.text + (m.note ? '\n⚠ ' + m.note : '') : '✗ ' + m.error;
       log(m.ok ? '🧪 Проба приветствия: ' + m.text : '🧪 Проба не удалась: ' + m.error);
@@ -270,6 +292,58 @@
   $('voice').addEventListener('click', function () { cmd(status && status.voice ? 'stopclip' : 'voice'); });
   $('stop').addEventListener('click', function () { cmd(status && status.state === 'stopped' ? 'play' : 'stop'); });
   $('hello').addEventListener('click', function () { cmd('hello'); });
+
+  // ---------- v3.4: объявления — записка → черновик диалога (модель) → правка → «В эфир» (ElevenLabs → станция) ----------
+  var annBusy = 0, annSayId = '';
+  try { if (localStorage.getItem('aidj_ann_lang')) $('aLang').value = localStorage.getItem('aidj_ann_lang'); } catch (e) {}
+  $('aLang').addEventListener('change', function () { try { localStorage.setItem('aidj_ann_lang', $('aLang').value); } catch (e) {} });
+  function annStatus(t, bad) { $('aStatus').textContent = t; $('aStatus').style.color = bad ? '#ff9b9b' : ''; }
+  var WHO = { alex: 'Алекс', mia: 'Мия' };
+  function annToText(lines) { return lines.map(function (l) { return WHO[l.who] + ' · ' + (l.lang === 'ua' ? 'UA' : l.lang.toUpperCase()) + ': ' + l.text; }).join('\n'); }
+  function guessLang(t) { return /[äöüß]|\b(und|ihr|wir|der|die|das|ist|nicht|jetzt|bitte|euch|zum|mit)\b/i.test(t) ? 'de' : /[іїєґ]/i.test(t) ? 'ua' : 'ru'; }
+  function annFromText(txt) {
+    var out = [];
+    String(txt).split(/\n+/).forEach(function (raw) {
+      var line = raw.trim(); if (!line) return;
+      var m = line.match(/^(алекс|alex|мия|mia)\s*(?:[·•\-–—(\[]\s*(ru|ua|uk|de)\s*[)\]]?)?\s*:\s*(.+)$/i);
+      if (m) out.push({ who: /^(алекс|alex)$/i.test(m[1]) ? 'alex' : 'mia', lang: m[2] ? (/^uk$/i.test(m[2]) ? 'ua' : m[2].toLowerCase()) : guessLang(m[3]), text: m[3].trim() });
+      else if (out.length) out[out.length - 1].text += ' ' + line; // продолжение предыдущей реплики
+    });
+    return out;
+  }
+  function annDraftReq(prev) {
+    var note = $('aNote').value.trim();
+    if (!note) { annStatus('Напишите, что происходит или что сказать', true); return; }
+    annBusy = Date.now(); $('aDraft').disabled = true; $('aRedo').disabled = true;
+    annStatus('✍️ Алекс и Мия сочиняют… (обычно 10–30 с)');
+    cmd('annDraft', { id: 'd' + Date.now(), note: note, langs: $('aLang').value, who: $('aWho').value, prev: prev || '' });
+    setTimeout(function () { if (annBusy && Date.now() - annBusy >= 89000) { annBusy = 0; $('aDraft').disabled = false; $('aRedo').disabled = false; annStatus('Ответа нет 90 с — попробуйте ещё раз', true); } }, 90000);
+  }
+  function annOnDraft(m) {
+    annBusy = 0; $('aDraft').disabled = false; $('aRedo').disabled = false;
+    if (!m.ok) { annStatus('⚠ ' + (m.error || 'не получилось'), true); log('📢 Черновик не получился: ' + m.error); return; }
+    $('aText').value = annToText(m.lines || []);
+    $('aBox').hidden = false;
+    annStatus('Черновик готов (' + (m.by === 'claude' ? 'Claude' : m.by === 'openai' ? 'OpenAI' : m.by) + ')' + (m.note ? '\n⚠ ' + m.note : '') + ' — проверьте и нажмите «В эфир»');
+    log('📢 Черновик объявления (' + m.by + '): ' + (m.lines || []).length + ' реплик');
+  }
+  var ANN_STATES = { tts: '🎙 Озвучиваю реплики…', sent: '📡 Отправлено на станцию', waiting: '⏳ На станции звучит другая реплика — объявление ждёт её конца', playing: '🔊 Звучит в эфире', done: '✅ Объявление прозвучало' };
+  function annOnState(m) {
+    if (m.state === 'error') { $('aSay').disabled = false; annStatus('⚠ ' + (m.error || 'ошибка'), true); log('📢 Объявление: ошибка — ' + m.error); return; }
+    annStatus((ANN_STATES[m.state] || m.state) + (m.info ? ' · ' + m.info : ''));
+    if (m.state === 'done' || m.state === 'playing') $('aSay').disabled = false;
+    if (m.state === 'done') log('📢 Объявление прозвучало');
+  }
+  $('aDraft').addEventListener('click', function () { annDraftReq(''); });
+  $('aRedo').addEventListener('click', function () { annDraftReq($('aText').value); });
+  $('aSay').addEventListener('click', function () {
+    var lines = annFromText($('aText').value);
+    if (!lines.length) { annStatus('В черновике нет реплик вида «Мия · RU: …»', true); return; }
+    if (!confirm('Пустить объявление в эфир? Реплик: ' + lines.length)) return;
+    annSayId = 's' + Date.now(); $('aSay').disabled = true;
+    setTimeout(function () { $('aSay').disabled = false; }, 60000);
+    cmd('annSay', { id: annSayId, lines: lines });
+  });
 
   var greetOn = true, ordersOn = true;
   function showGreet(g) {

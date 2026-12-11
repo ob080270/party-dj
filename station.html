@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v8.1</title>
+<title>AI-DJ · аудиостанция v8.2</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v8.1 · программа вечера + гости (приветствия, заказы)</div>
+  <div class="sub">AI-DJ · v8.2 · программа вечера + гости (приветствия, заказы)</div>
 </header>
 
 <section id="linkbox">
@@ -189,7 +189,7 @@
   var pendingNow = null, preloaded = null, PRELOAD_SEC = 10;
   // v7.4: программа вечера из Program.txt (папка «Ведущие»)
   // v7.5: гости — заказы и приветствия (через посредника v3)
-  var ordersQ = [], greetPending = null, greetAskedSeq = -1, trackSeq = 0, greetPlaying = false;
+  var ordersQ = [], greetPending = null, greetAskedSeq = -1, trackSeq = 0, greetPlaying = false, annPlaying = false;
   // v7.6: приветствия сразу (до первого танцблока) и в «окнах» внутри трека (MD00)
   var greetQueued = 0, greetReqAt = 0, danceStarted = false;
   var progText = null, progFileName = null, prog = null, progPos = -1, curXf = null, loopPos = -1, introPrefix = {};
@@ -298,6 +298,16 @@
       step.xf = xf; step.line = ln + 1; step.zone = zone; step.zdb = zdb; step.mark = mark; mark = null;
       var gm = line.match(/громкость\s*([+\-−]?\s*\d+(?:[.,]\d+)?)/i); // «громкость +2» — дБ для этого файла
       if (gm) step.db = Math.max(-12, Math.min(6, parseFloat(gm[1].replace(/\s/g, '').replace('−', '-').replace(',', '.'))));
+      // v8.2: «до конца» — песня доигрывает до конца, следующая начинается без перехода; «без приветствий» — на этой песне гостей не приветствуют;
+      // «подводка ModernTalking» — подводка из «Ведущих» с этим словом в имени звучит на переходе к этой песне
+      step.toEnd = /до\s+конца/i.test(line);
+      step.noGreet = /без\s+приветстви/i.test(line);
+      var im = line.match(/подводка\s+(\S+)/i);
+      if (im) {
+        var ik = norm(im[1]);
+        for (var v = 0; v < voiceFiles.length && !step.introFile; v++) if (norm(voiceFiles[v].name).indexOf(ik) >= 0) step.introFile = voiceFiles[v];
+        if (!step.introFile) bad.push((ln + 1) + ': подводка ' + im[1]);
+      }
       var wm = line.match(/окна?\s+(.+)$/i);
       if (wm) {
         step.win = [];
@@ -305,6 +315,7 @@
           // «0:43-» — открытое окно (v8.1): приветствие начинается в первые 4 с после 0:43 и длится сколько нужно
           var mm = w.match(/^(\d+:\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)-(\d+:\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)?$/);
           if (mm) step.win.push([secOf(mm[1]), mm[2] ? secOf(mm[2]) : Infinity]);
+          else if (/^\d+:\d+(?:[.,]\d+)?$/.test(w)) step.win.push([secOf(w), Infinity]); // «8:19.1» без дефиса — тоже открытое окно
         });
       }
       steps.push(step);
@@ -321,6 +332,7 @@
       steps.forEach(function (st, k) {
         if (st.mark) log('  ' + st.mark);
         log('  ' + (k + 1) + '. ' + (st.file ? '🎙 ' + st.file.name : musicFiles[st.i].name) + (st.xf ? ' · переход ' + st.xf + ' с' : '') + (st.db ? ' · громкость ' + (st.db > 0 ? '+' : '') + st.db + ' дБ' : '') +
+            (st.toEnd ? ' · до конца' : '') + (st.noGreet ? ' · без приветствий' : '') + (st.introFile ? ' · подводка «' + st.introFile.name + '»' : '') +
             (st.win && st.win.length ? ' · окна для приветствий: ' + st.win.map(function (w) { return fmt(w[0]) + '–' + (isFinite(w[1]) ? fmt(w[1]) : '…'); }).join(', ') : ''));
       });
       bad.forEach(function (b) { log('  ⚠ строка ' + b + ' — файл не найден', 'warn'); });
@@ -345,6 +357,7 @@
   }
   function findIntroFor(song) {
     if (!song) return null;
+    if (prog) for (var s0 = 0; s0 < prog.length; s0++) if (prog[s0].introFile && prog[s0].i !== undefined && musicFiles[prog[s0].i] === song) return prog[s0].introFile;
     var pre4 = song.name.slice(0, 4).toLowerCase();
     for (var q = 0; q < voiceFiles.length; q++) if (introPrefix[voiceFiles[q].name] === pre4) return voiceFiles[q];
     var key = norm(song.name);
@@ -373,7 +386,7 @@
     Object.keys(introKeys).forEach(function (name) {
       var song = null;
       for (var i = 0; i < musicFiles.length; i++) { var iv = findIntroFor(musicFiles[i]); if (iv && iv.name === name) { song = musicFiles[i]; break; } }
-      if (musicFiles.length) log(song ? 'Подводка «' + name + '» → песня «' + song.name + '»' : 'Подводка «' + name + '»: песня не найдена среди выбранной музыки', song ? '' : 'warn');
+      if (musicFiles.length) log(song ? 'Подводка «' + name + '» → песня «' + song.name + '»' : 'Подводка «' + name + '»: песня по имени не найдена — если она привязана в Program.txt словом «подводка», всё в порядке (см. программу ниже)', song ? '' : 'warn');
     });
   }
 
@@ -507,6 +520,7 @@
       });
     });
   }
+  function decodeAb(ab) { return decodeFile({ arrayBuffer: function () { return Promise.resolve(ab); } }); }
   function fadeIn(g, dur) { fadeCurve(g, dur, true); }
   function fadeOut(g, dur) { fadeCurve(g, dur, false); }
   function fadeCurve(g, dur, up) {
@@ -710,9 +724,17 @@
       if (!special) onOpening = false;
       curSpecial = !!special;
       var intro = !special && !opts.outro && reason.indexOf('продолжение') < 0 ? findIntroFor(f) : null;
-      if (intro && !introDone[intro.name] && !curVoice) {
+      if (intro && !introDone[intro.name]) {
         introDone[intro.name] = true;
-        playClip(intro, 'подводка к «' + f.name + '»').catch(function (e) { log('Подводка: ' + e.message, 'err'); });
+        // v8.2: если сейчас звучит приветствие или объявление — подводка ждёт его конца (до 25 с), а не пропадает
+        var introAt = Date.now(), introSong = f.name;
+        (function waitIntro() {
+          if (stopped) return;
+          if ((curVoice || greetPlaying || annPlaying) && Date.now() - introAt < 25000) { setTimeout(waitIntro, 300); return; }
+          if (curVoice || greetPlaying || annPlaying) { log('Подводка к «' + introSong + '» пропущена: голос звучал дольше 25 с', 'warn'); return; }
+          if (Date.now() - introAt > 500) log('Подводка ждала конца реплики ' + Math.round((Date.now() - introAt) / 1000) + ' с');
+          playClip(intro, 'подводка к «' + introSong + '»').catch(function (e) { log('Подводка: ' + e.message, 'err'); });
+        })();
       }
       if (opts.outro) {
         var oc = opts.outro, delay = Math.max(1, X) * 1000;
@@ -733,8 +755,8 @@
         trackSeq++;
         var dnc = danceNow(f, opts);
         if (dnc) danceStarted = true;
-        link.send({ type: 'track', seq: trackSeq, file: f.name, order: !!opts.order, dance: dnc });
-        if (greetPending && !greetPlaying && greetAllowedFor(f) && reason.indexOf('продолжение') < 0 && !curVoice) {
+        link.send({ type: 'track', seq: trackSeq, file: f.name, title: songTitle(f.name), order: !!opts.order, dance: dnc });
+        if (greetPending && !greetPlaying && !annPlaying && greetAllowedFor(f) && reason.indexOf('продолжение') < 0 && !curVoice) {
           var gp = greetPending; greetPending = null;
           setTimeout(function () { playGreeting(gp); }, 1200);
         }
@@ -898,13 +920,20 @@
     return true;
   }
   // приветствие можно дать на переходе к песне f: не в начало танцблока, не на трек-диалог, не поверх подводки
-  function greetAllowedFor(f) { return !!f && cat(f) !== 'MD' && !/_intro/i.test(f.name) && !findIntroFor(f); }
+  // v8.2: не на песню с окнами (там — только в окнах) и не на песню «без приветствий»
+  function stepOfFile(f) { if (!prog || !f) return null; for (var k = 0; k < prog.length; k++) if (prog[k].i !== undefined && musicFiles[prog[k].i] === f) return prog[k]; return null; }
+  function greetAllowedFor(f) {
+    if (!f || cat(f) === 'MD' || /_intro/i.test(f.name) || findIntroFor(f)) return false;
+    var sf = stepOfFile(f);
+    return !(sf && (sf.noGreet || (sf.win && sf.win.length)));
+  }
   // можно ли говорить прямо сейчас: до первого танцблока — да (кроме реплик-шагов); внутри трека с окнами — только в окне
   function curStep() { return prog && progPos >= 0 && !curSpecial && prog[progPos] && prog[progPos].i === idx ? prog[progPos] : null; }
   function greetWindowNow(pos) {
     var r = { ok: false, soon: false, fits: null };
     if (!running || stopped || busy || curSpecial || idx < 0) return r;
-    var stp = curStep();
+    var stp = curStep() || (prog && !curSpecial ? stepOfFile(musicFiles[idx]) : null);
+    if (stp && stp.noGreet) return r;
     if (stp && stp.win && stp.win.length) {
       for (var i = 0; i < stp.win.length; i++) {
         var w = stp.win[i];
@@ -914,7 +943,11 @@
       }
       return r;
     }
-    if (!danceStarted && cat(musicFiles[idx]) !== 'MD') { r.ok = true; r.soon = true; }
+    var fNow = musicFiles[idx];
+    if (cat(fNow) === 'MD' || /_intro/i.test(fNow.name)) return r;
+    // до первого танцблока — сразу; v8.2: с метками — и после танцблока, в любом месте фона (кроме подводок: пока звучит реплика, приветствие ждёт)
+    var inDance = hasZones && curStep() && curStep().zone === 'dance';
+    if (!danceStarted || (hasZones && !inDance)) { r.ok = true; r.soon = true; }
     return r;
   }
   function plan() {
@@ -984,7 +1017,7 @@
   function advance(reason) {
     var p = plan();
     if (!p) return;
-    var hard = reason === 'автопереход' && startsBlock(p);
+    var hard = reason === 'автопереход' && (startsBlock(p) || playsToEnd());
     // ручной переход к джинглу: песня затихает, джингл начинается чисто, без наложения
     if (!hard && p.file && isJingle(p.file) && !curSpecial && decks[cur] && decks[cur].active && !busy) {
       log('Перед джинглом: песня затихает за 1,2 с, джингл без наложения');
@@ -994,8 +1027,9 @@
     }
     doAdvance(p, reason, hard);
   }
+  function playsToEnd() { var s1 = curStep(); return !!(s1 && s1.toEnd); }
   function doAdvance(p, reason, hard, faded) {
-    if (hard && !faded) log('Начало танцблока: предыдущая песня доиграла до конца, без перехода');
+    if (hard && !faded) log(playsToEnd() && !startsBlock(p) ? '«до конца»: песня доиграла, следующая — без перехода' : 'Начало танцблока: предыдущая песня доиграла до конца, без перехода');
     var fromJingle = curSpecial && isJingle(decks[cur] && decks[cur].fileName);
     if (p.file && isJingle(p.file)) measureTail(p.file);
     if (p.file && p.ps !== undefined) { progPos = p.ps; var pf = curXf; curXf = p.xf; return crossfadeTo(0, reason, hard ? 0.05 : curSpecial ? 0.6 : Math.min(pf || 1.5, 1.5), { file: p.file }); }
@@ -1126,7 +1160,7 @@
       '</b> · Подтормаживаний: <b>' + stats.lags + '</b>';
 
     if (stopped || busy || !d.active) return;
-    var np = prog ? plan() : null, hardEnd = startsBlock(np || plan());
+    var np = prog ? plan() : null, hardEnd = startsBlock(np || plan()) || playsToEnd();
     var jn = curSpecial && isJingle(d.fileName);
     var tail = hardEnd ? 0.2 : jn ? (jingleTail[d.fileName] || 0) + jingleOverlap() : curSpecial ? 0.35 : (np && np.file ? Math.min(curXf || 1.5, 1.5) : (curXf || settings.xfade)) + 0.3;  // джингл и самопрезентация звучат до конца
     if (!preloaded && isFinite(dur) && dur > 0 && pos > 1 && dur - pos <= tail + PRELOAD_SEC) preloadNext();
@@ -1137,7 +1171,7 @@
     }
     // сразу (до первого танцблока) или в «окне» текущего трека
     var gw = greetWindowNow(pos);
-    if (!greetPlaying && !curVoice && (gw.ok || gw.soon)) {
+    if (!greetPlaying && !annPlaying && !curVoice && (gw.ok || gw.soon)) {
       if (greetPending && gw.ok) { var gp2 = greetPending; greetPending = null; playGreeting(gp2, gw.fits); }
       else if (!greetPending && greetQueued > 0 && Date.now() - greetReqAt > 20000) { greetReqAt = Date.now(); link.send({ type: 'greetReq', reqId: 'w' + Date.now() }); }
     }
@@ -1252,7 +1286,46 @@
     }
     nextClip();
   }
+  // v8.2: объявление с пульта — реплики Алекса и Мии склеиваются в один звук (без «качелей» громкости между репликами)
+  function playAnnouncement(m) {
+    var id = m.id || '', clips = m.clips || [];
+    if (!clips.length) return;
+    if (!running || stopped) { link.send({ type: 'annEvent', id: id, state: 'error', error: 'музыка на станции не запущена' }); return; }
+    log('📢 Объявление с пульта: ' + clips.length + ' реплик');
+    clips.forEach(function (c) { log('   ' + (c.voice === 'alex' ? 'Алекс' : 'Мия') + ' (' + c.lang + '): «' + c.text + '»'); });
+    Promise.all(clips.map(function (c) { return decodeAb(b64ToAb(c.b64)); })).then(function (bufs) {
+      var sr = ctx.sampleRate, ch = 1, total = 0, k;
+      bufs.forEach(function (b) { ch = Math.max(ch, b.numberOfChannels); });
+      var gaps = bufs.map(function (b, i) { return i === 0 ? 0 : Math.round(sr * (clips[i].voice === clips[i - 1].voice ? 0.15 : 0.3)); });
+      for (k = 0; k < bufs.length; k++) total += gaps[k] + bufs[k].length;
+      var out = ctx.createBuffer(ch, total, sr), off = 0;
+      for (k = 0; k < bufs.length; k++) {
+        off += gaps[k];
+        for (var c = 0; c < ch; c++) out.getChannelData(c).set(bufs[k].getChannelData(Math.min(c, bufs[k].numberOfChannels - 1)), off);
+        off += bufs[k].length;
+      }
+      var name = 'приветствие-объявление-' + Date.now(); // «приветствие-…» — та же громкость, что у приветствий
+      var t0 = Date.now(), told = false;
+      annPlaying = true;
+      (function go() {
+        if (stopped) { annPlaying = false; return; }
+        if ((curVoice || greetPlaying) && Date.now() - t0 < 60000) {
+          if (!told) { told = true; log('📢 Объявление ждёт конца текущей реплики'); link.send({ type: 'annEvent', id: id, state: 'waiting' }); }
+          setTimeout(go, 300); return;
+        }
+        bufCache[name] = out; // склеенный звук — в кэш на время объявления
+        playClip({ name: name }, '📢 объявление').then(function () {
+          var s0 = curVoice;
+          link.send({ type: 'annEvent', id: id, state: 'playing' });
+          var w = setInterval(function () {
+            if (curVoice !== s0) { clearInterval(w); annPlaying = false; delete bufCache[name]; link.send({ type: 'annEvent', id: id, state: 'done' }); }
+          }, 250);
+        }, function (e) { annPlaying = false; log('Объявление: ' + e.message, 'err'); link.send({ type: 'annEvent', id: id, state: 'error', error: e.message }); });
+      })();
+    }, function (e) { log('Объявление: не удалось распаковать звук — ' + e.message, 'err'); link.send({ type: 'annEvent', id: id, state: 'error', error: e.message }); });
+  }
   function onRelayMessage(m) {
+    if (m.type === 'announce') { playAnnouncement(m); return; }
     if (m.type === 'orders') {
       ordersQ = m.queue || [];
       if (ordersQ.length) log('📝 Очередь заказов: ' + ordersQ.map(function (o) { return songTitle(o.file) + ' (' + o.votes + ')'; }).join(', '));
@@ -1313,7 +1386,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '8.1', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '8.2', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1340,7 +1413,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v8.1\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v8.2\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1353,7 +1426,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v8.1) · ' + navigator.userAgent);
+  log('Страница загружена (v8.2) · ' + navigator.userAgent);
 })();
 </script>
 </body>
