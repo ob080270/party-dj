@@ -8,6 +8,10 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-12 (11:45) — final touches
+
+- station v8.3, remote v3.5: the "voice test" button is now "💃 Все на танцпол" — it plays the line with «танцпол» in its name (Alex_Mia_ВсеНаТанцпол.mp3). The remote no longer shows the "Реплики ведущих" section (the orders announcement is in its own button; jingles with music are risky to press by accident).
+
 ## 2026-12-12 (03:40) — announcements: no music promises
 
 - relay: the announcement prompt forbids promising a track or a dedication unless the note says so (a test had "Юра, следующий трек для тебя").

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · пульт v3.4</title>
+<title>AI-DJ · пульт v3.5</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3; --accent:#ff9f1c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -54,7 +54,7 @@
 <body>
 <header>
   <h1>Пульт</h1>
-  <div class="sub">AI-DJ · пульт v3.4 · Алекс и Мия · гости</div>
+  <div class="sub">AI-DJ · пульт v3.5 · Алекс и Мия · гости</div>
 </header>
 
 <section>
@@ -76,7 +76,7 @@
 
 <section>
   <button id="next" class="btn primary">⏭ Следующий трек</button>
-  <button id="voice" class="btn">🎙 Тест голоса</button>
+  <button id="voice" class="btn">💃 Все на танцпол</button>
   <div class="pair">
     <button id="stop" class="btn">⏹ Стоп</button>
     <button id="hello" class="btn">📶 Проверить связь</button>
@@ -126,7 +126,7 @@
   <button id="oReset" class="btn">🧹 Сбросить гостей и заказы (перед вечеринкой)</button>
 </section>
 
-<section>
+<section hidden><!-- v3.5: раздел убран — объявление о заказах уже в кнопке «Объявить и открыть заказы», джинглы с музыкой опасно нажать случайно -->
   <h2>Реплики ведущих</h2>
   <div id="clips" class="muted">Нет данных — выберите файлы в «Ведущих» на аудиостанции</div>
 </section>
@@ -221,7 +221,7 @@
 
   function resetControls() {
     $('next').disabled = false; $('next').textContent = '⏭ Следующий трек';
-    $('voice').textContent = '🎙 Тест голоса';
+    $('voice').textContent = '💃 Все на танцпол';
   }
   function setStation(on) {
     stationOnline = on;
@@ -236,7 +236,7 @@
     $('stop').textContent = st.state === 'stopped' ? '▶ Играть' : '⏹ Стоп';
     $('next').disabled = !!st.busy;
     $('next').textContent = st.busy ? '⏳ Переход…' : '⏭ Следующий трек';
-    $('voice').textContent = st.voice ? '⏹ Остановить реплику' : '🎙 Тест голоса';
+    $('voice').textContent = st.voice ? '⏹ Остановить реплику' : '💃 Все на танцпол';
     renderLists(st);
   }
 

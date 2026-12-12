@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>AI-DJ · аудиостанция v8.2</title>
+<title>AI-DJ · аудиостанция v8.3</title>
 <style>
   :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#eef0f4; --muted:#8b93a3;
           --accent:#ff9f1c; --ok:#3ecf8e; --warn:#ffcc4d; --err:#ff5c5c; }
@@ -55,7 +55,7 @@
 <body>
 <header>
   <h1>Аудиостанция</h1>
-  <div class="sub">AI-DJ · v8.2 · программа вечера + гости (приветствия, заказы)</div>
+  <div class="sub">AI-DJ · v8.3 · программа вечера + гости (приветствия, заказы)</div>
 </header>
 
 <section id="linkbox">
@@ -79,7 +79,7 @@
   <label class="btn file">🎙 Реплики ведущих (папка «Ведущие»)
     <input id="voice" type="file" multiple accept="audio/*,.mp3,.m4a,.wav,.aac,.txt,text/plain">
   </label>
-  <div id="voiceInfo" class="muted">Файлы не выбраны — «Тест голоса» прозвучит гудками</div>
+  <div id="voiceInfo" class="muted">Файлы не выбраны — «Все на танцпол» прозвучит гудками</div>
 
   <div class="row">
     <span>Движок</span>
@@ -102,7 +102,7 @@
     <div class="label">Далее: <span id="nextTitle">—</span></div>
   </div>
   <button id="next" class="btn big">⏭ Следующий трек</button>
-  <button id="duck" class="btn big">🎙 Тест голоса</button>
+  <button id="duck" class="btn big">💃 Все на танцпол</button>
   <div class="pair">
     <button id="mark" class="btn big mark">🔸 Щелчок!</button>
     <button id="stop" class="btn big">⏹ Стоп</button>
@@ -257,7 +257,7 @@
     $('voiceInfo').textContent = voiceFiles.length
       ? 'Реплик: ' + voiceFiles.length + ' · джингл: ' + (jingleFile ? '✓' : 'нет') + ' · самопрезентация: ' + (openingFile ? '✓' : 'нет') +
         ' · подводок: ' + nIntro + ' · диалогов после песен: ' + nOutro
-      : 'Файлы не выбраны — «Тест голоса» прозвучит гудками';
+      : 'Файлы не выбраны — «Все на танцпол» прозвучит гудками';
     log('Выбрано реплик ведущих: ' + voiceFiles.length);
     voiceFiles.forEach(function (f, i) { log('  ' + (i + 1) + '. ' + f.name + ' · ' + (f.size / 1048576).toFixed(1) + ' МБ'); });
     if (jingleFile) log('Джингл: «' + jingleFile.name + '» — прозвучит первым после «Старт»');
@@ -846,7 +846,9 @@
   // реплики, жёстко привязанные к сценарию (самопрезентация, подводки, диалоги после песен), на пульт не попадают
   function isBound(f) { return f === openingFile || !!introKeys[f.name] || !!outroKeys[f.name]; }
   function remoteClips() { return voiceFiles.filter(function (f) { return !isBound(f); }); }
+  // v8.3: кнопка «Все на танцпол» — реплика с «танцпол» в имени (Alex_Mia_ВсеНаТанцпол.mp3); если её нет — первая свободная реплика
   function testClip() {
+    for (var t = 0; t < voiceFiles.length; t++) if (/танцпол/i.test(voiceFiles[t].name)) return voiceFiles[t];
     for (var i = 0; i < voiceFiles.length; i++) {
       var f = voiceFiles[i];
       if (f !== openingFile && f !== jingleFile && !introKeys[f.name] && !outroKeys[f.name]) return f;
@@ -874,7 +876,7 @@
         var t2 = ctx.currentTime;
         p.cancelScheduledValues(0); p.setValueAtTime(settings.duck, t2); p.linearRampToValueAtTime(1, t2 + 0.8);
         ducked = false; curVoice = null; curClipName = null; voiceBusOn(false);
-        $('duck').textContent = '🎙 Тест голоса';
+        $('duck').textContent = '💃 Все на танцпол';
         log('Реплика закончилась, громкость музыки восстановлена');
         sendStatus();
       };
@@ -892,7 +894,7 @@
   function toggleVoice() {
     if (!running) return;
     if (curVoice) { stopVoice(); return; }
-    playClip(testClip(), 'тест голоса').catch(function (e) { log('Голос: ' + e.message, 'err'); });
+    playClip(testClip(), 'все на танцпол').catch(function (e) { log('Голос: ' + e.message, 'err'); });
   }
   // что звучит дальше: джингл/самопрезентация → первая песня → диалог после песни → выбор с пульта → по порядку
   function autoSkip(f) { var c = cat(f); return c === 'RR' || c === 'UD'; }
@@ -1355,7 +1357,7 @@
       advance('пульт: следующий трек');
       return reply(true, 'Переключаю');
     }
-    if (m.cmd === 'voice') { var was = !!curVoice; toggleVoice(); return reply(true, was ? 'Реплика остановлена' : 'Тест голоса'); }
+    if (m.cmd === 'voice') { var was = !!curVoice; toggleVoice(); return reply(true, was ? 'Реплика остановлена' : 'Все на танцпол'); }
     var a = m.args || {};
     if (m.cmd === 'clip') {
       var cf = null;
@@ -1386,7 +1388,7 @@
     if (!link) return;
     var n = musicFiles.length, d = decks[cur];
     link.send({
-      type: 'status', ver: '8.2', mode: manualMode ? 'manual' : 'program',
+      type: 'status', ver: '8.3', mode: manualMode ? 'manual' : 'program',
       state: !running ? 'idle' : (stopped ? 'stopped' : 'playing'),
       track: (d && d.fileName) || null,
       next: nextName(), queued: queued !== null && queued < n ? queued : null, cur: d && d.fileName && !curSpecial ? musicFiles.indexOf(musicFiles.filter(function (x) { return x.name === d.fileName; })[0]) : -1,
@@ -1413,7 +1415,7 @@
       ', голос +' + settings.voiceDb + ' дБ, ' + FX_NAMES[settings.voiceFx];
   }
   $('copy').addEventListener('click', function () {
-    var text = 'AI-DJ v8.2\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
+    var text = 'AI-DJ v8.3\n' + navigator.userAgent + '\nДвижок: ' + mode + '\n' + statsText() + '\n\n' + logLines.join('\n');
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
@@ -1426,7 +1428,7 @@
   });
   $('clear').addEventListener('click', function () { logLines = []; $('log').textContent = ''; try { localStorage.removeItem(LOG_STORE); } catch (e) {} });
 
-  log('Страница загружена (v8.2) · ' + navigator.userAgent);
+  log('Страница загружена (v8.3) · ' + navigator.userAgent);
 })();
 </script>
 </body>
