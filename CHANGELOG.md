@@ -8,6 +8,10 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-12 (02:30) — announcements: no talk about languages
+
+- relay: the announcement prompt no longer contains the "three languages, jokes in one" gag and forbids talking about the hosts' languages (it sounded like bragging in tests).
+
 ## 2026-12-11 (23:30) — new playlist, announcements from the remote, now playing for guests
 
 - Program.txt: the new playlist (opening +MF10/MF16, one dance block MD00…MD30, slow songs, background blocks, farewell MF99, MD99), with `[танцы]`/`[фон]` zones and greeting windows.
