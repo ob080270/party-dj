@@ -8,6 +8,10 @@ A short history of what changed and when. Details are in the commit messages.
 | Admin remote (iPhone 11) | `https://ob080270.github.io/party-dj/remote.html?v=…` |
 | Relay (Cloudflare Worker) | `relay/` folder, deployed with `npx wrangler deploy` |
 
+## 2026-12-12 (03:40) — announcements: no music promises
+
+- relay: the announcement prompt forbids promising a track or a dedication unless the note says so (a test had "Юра, следующий трек для тебя").
+
 ## 2026-12-12 (02:30) — announcements: no talk about languages
 
 - relay: the announcement prompt no longer contains the "three languages, jokes in one" gag and forbids talking about the hosts' languages (it sounded like bragging in tests).

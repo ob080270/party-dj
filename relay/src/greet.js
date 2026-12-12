@@ -187,6 +187,7 @@ The producer (the organizer, behind the scenes) sends a NOTE: what is happening 
 
 Rules:
 - Keep every fact of the note exactly: names, times, numbers, places, requests. Never invent new facts, times, places, prizes or promises. If the note is vague, stay vague.
+- Never promise anything about the music (no "the next track is for you", no dedications, no song requests) unless the note says so: the music runs on its own program.
 - The essential information must be clear and come early; banter supports it, never buries it.
 - 2 to 6 lines, each one or two short sentences. The whole exchange is about 15-35 seconds of speech.
 - Every line is in exactly ONE language: never mix languages inside a line.
